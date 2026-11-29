@@ -1,6 +1,8 @@
 import { common, wantAgent, WantAgent } from '@kit.AbilityKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { notificationManager } from '@kit.NotificationKit';
+import { BusinessError } from '@ohos.base';
+import deviceInfo from '@ohos.deviceInfo';
 import { Any, FlutterEngine, MethodCall, MethodCallHandler, MethodChannel, MethodResult } from '@ohos/flutter_ohos';
 
 const COMPLETION_NOTIFICATION_ID = 0x56454E41;
@@ -19,6 +21,7 @@ interface TransferTask {
   tag: string;
   status: string;
   progress: number;
+  quiet: boolean;
 }
 
 interface PublishedProgress {
@@ -98,12 +101,14 @@ export class BackgroundService {
         if (!this.desired.has(tag) && this.desired.size >= 32) throw new Error('Too many transfers');
         let task = this.desired.get(tag);
         if (task === undefined) {
-          task = { tag: tag, status: status as string, progress: progress };
+          const quiet = tag.startsWith('sync_') && call.argument('quiet') === true;
+          task = { tag: tag, status: status as string, progress: 0, quiet: quiet };
           this.desired.set(tag, task);
         } else {
           task.status = status as string;
-          task.progress = progress;
         }
+        // 100 marks the system live view as finished. Quiet syncs remove it when the request returns.
+        if (!task.quiet || progress < 100) task.progress = progress;
         this.replyWhen(result, this.enqueue(async (): Promise<boolean> => {
           if (!await this.reconcile(tag)) return false;
           if (LONG_TAGS.includes(tag)) return this.shownByTransfer(tag) || this.ordinaryPublished.has(tag);
@@ -300,6 +305,14 @@ export class BackgroundService {
         return false;
       }
       if (running === undefined) return false;
+      // API 17 can update a card already used by a download, but cannot atomically require one.
+      if (first.quiet && deviceInfo.sdkApiVersion < 18) {
+        if (this.published === undefined) return true;
+        const cards = await notificationManager.getActiveNotifications();
+        if (!cards.some((card: notificationManager.NotificationRequest): boolean => card.id === running.notificationId)) {
+          return true;
+        }
+      }
       const published = this.published;
       if (published !== undefined && published.task === first && published.status === first.status &&
         published.progress === first.progress) return true;
@@ -307,10 +320,11 @@ export class BackgroundService {
       if (this.running !== running) return false;
       if (this.disposed || this.activeTasks()[0] !== first) return false;
       const snapshot: PublishedProgress = { task: first, status: first.status, progress: first.progress };
-      await notificationManager.publish({
+      const request: notificationManager.NotificationRequest = {
         id: running.notificationId,
         wantAgent: agent,
         tapDismissed: false,
+        isAlertOnce: first.quiet,
         notificationSlotType: notificationManager.SlotType.LIVE_VIEW,
         content: {
           notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_SYSTEM_LIVE_VIEW,
@@ -320,7 +334,18 @@ export class BackgroundService {
           name: 'downloadTemplate',
           data: { title: 'VeneraX', fileName: snapshot.status, progressValue: snapshot.progress }
         }
-      });
+      };
+      // The transfer grant already owns a silent card. Never create another for a quiet sync.
+      if (first.quiet && deviceInfo.sdkApiVersion >= 18) request.updateOnly = true;
+      try {
+        await notificationManager.publish(request);
+      } catch (error) {
+        // The card may not be visible yet. Keep the grant and retry on the next progress update.
+        if (request.updateOnly && (error as BusinessError).code === 1600007) {
+          return this.running === running;
+        }
+        throw new Error('Unable to update transfer notification');
+      }
       if (this.running !== running) return false;
       if (this.disposed || this.activeTasks().length === 0) {
         await this.stopRunning();

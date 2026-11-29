@@ -78,6 +78,11 @@ class NaviPaneState extends State<NaviPane>
     widget.onPageChanged?.call(value);
   }
 
+  bool get _shouldReturnHome =>
+      App.isMobile &&
+      currentPage != 0 &&
+      appdata.settings['returnToHomeOnBack'] == true;
+
   void Function()? mainViewUpdateHandler;
 
   late AnimationController controller;
@@ -260,23 +265,32 @@ class NaviPaneState extends State<NaviPane>
   Widget buildMainView() {
     return HeroControllerScope(
       controller: MaterialApp.createMaterialHeroController(),
-      child: PopScope(
-        canPop: _canPop &&
-            !(App.secondaryNavigatorActive &&
-                (App.secondaryNavigatorKey?.currentState?.canPop() ?? false)),
-        onPopInvokedWithResult: (didPop, result) {
-          if (didPop) {
-            return;
-          }
-          if (App.secondaryNavigatorActive) {
-            final secondary = App.secondaryNavigatorKey?.currentState;
-            if (secondary != null && secondary.canPop()) {
-              secondary.maybePop(result);
-              return;
+      child: ListenableBuilder(
+        listenable: appdata.settings,
+        builder: (context, child) => PopScope<Object?>(
+          canPop: _canPop &&
+              !_shouldReturnHome &&
+              !(App.secondaryNavigatorActive &&
+                  (App.secondaryNavigatorKey?.currentState?.canPop() ??
+                      false)),
+          onPopInvokedWithResult: (didPop, result) async {
+            if (didPop) return;
+            if (App.secondaryNavigatorActive) {
+              final secondary = App.secondaryNavigatorKey?.currentState;
+              if (secondary != null && secondary.canPop()) {
+                secondary.maybePop(result);
+                return;
+              }
             }
-          }
-          widget.navigatorKey.currentState?.maybePop(result);
-        },
+            final handled = await widget.navigatorKey.currentState?.maybePop(
+              result,
+            );
+            if (handled == false && mounted && _shouldReturnHome) {
+              updatePage(0);
+            }
+          },
+          child: child!,
+        ),
         child: NotificationListener<NavigationNotification>(
           onNotification: (NavigationNotification notification) {
             final bool nextCanPop = !notification.canHandlePop;
@@ -285,7 +299,8 @@ class NaviPaneState extends State<NaviPane>
                 _canPop = nextCanPop;
               });
             }
-            return false;
+            // The outer route reports whether the nested page or tab handles Back.
+            return true;
           },
           child: Navigator(
             observers: [widget.observer],

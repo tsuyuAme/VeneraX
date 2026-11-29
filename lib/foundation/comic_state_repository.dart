@@ -194,6 +194,23 @@ class ComicStateRepository {
     );
   }
 
+  /// Resolves just the author for library sorting, skipping unrelated tile data.
+  String? localDisplayAuthor(LocalComic comic) {
+    final identity = identityFor(comic.sourceKey, comic.id);
+    final domain = _findDomainBaseInfo(identity);
+    final author =
+        _ComicMetadata.clean(domain?.author) ??
+        _ComicMetadata.fromLocalComic(comic).author;
+    if (author != null) return author;
+    final folders = _findFavoriteFolders(comic.id, identity.type);
+    final favorite = _findFavoriteItem(folders, comic.id, identity.type);
+    final favoriteAuthor = favorite == null
+        ? null
+        : _ComicMetadata.fromFavorite(favorite).author;
+    return favoriteAuthor ??
+        _ComicMetadata.clean(_findHistory(comic.id, identity.type)?.subtitle);
+  }
+
   ComicDisplayInfo displayInfoFor(Comic comic, {String? badge}) {
     final identity = identityFor(comic.sourceKey, comic.id);
     final domain = _findDomainBaseInfo(identity);
@@ -259,6 +276,8 @@ class ComicStateRepository {
       // (issue #135), so it must not override the local title/cover.
       title:
           _pick([
+            // A refreshed source title can be newer than the linked work.
+            if (!identity.isLocal) comic.title,
             localComic?.title,
             domain?.title,
             updateInfo?.title,
@@ -278,15 +297,13 @@ class ComicStateRepository {
           ]) ??
           comic.cover,
       sourceName: badge ?? _sourceNameFor(comic.sourceKey),
-      author: _pick([
-        localMeta?.author,
+     author: _pick([
         domain?.author,
+        if (comic is LocalComic) currentMeta.author else localMeta?.author,
         currentMeta.author,
         // Legacy favorites/history store an author captured with an older
         // fallback chain (subtitle/uploader — e.g. the Japanese title on
-        // E-Hentai). Once a domain mirror exists it is authoritative: an
-        // empty author there means the comic genuinely has none, and the
-        // stale records must not resurrect the wrong name on the tile.
+        // E-Hentai). Once a domain mirror exists it is authoritative.
         if (domain == null && localComic == null) ...[
           favoriteMeta?.author,
           history?.subtitle,
@@ -496,6 +513,28 @@ class ComicStateRepository {
         _mirrorChapters(identity, comic.chapters);
         _mirrorCommonState(identity, comicId);
       },
+    );
+  }
+
+  /// Updates existing records for the requested source ID after a live fetch.
+  Future<void> updateStoredSourceMetadata(
+    String id,
+    ComicType type,
+    ComicDetails details, {
+    bool includeHistoryCoverAndSubtitle = false,
+  }) async {
+    if (type == ComicType.local) return;
+    final title = details.title.trim().isEmpty ? null : details.title;
+    if (title != null) {
+      _local.updateDownloadedTitle(id, type, title);
+      _favorites.updateTitle(id, type, title);
+    }
+    await _history.updateSourceMetadata(
+      id,
+      type,
+      title: title,
+      subtitle: includeHistoryCoverAndSubtitle ? details.subTitle ?? '' : null,
+      cover: includeHistoryCoverAndSubtitle ? details.cover : null,
     );
   }
 

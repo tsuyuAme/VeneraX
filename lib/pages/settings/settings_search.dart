@@ -74,7 +74,10 @@ class _SettingsSearchEntry {
   String? get section {
     if (category == 0) {
       return switch (title) {
-        'Theme Mode' || 'Theme Color' || 'Language' => 'Appearance',
+        'Theme Mode' ||
+        'Theme Color' ||
+        'Language' ||
+        'Holiday effects' => 'Appearance',
         _ => 'Layout and navigation',
       };
     }
@@ -200,7 +203,8 @@ class _SettingsSearchEntry {
         'Explore Pages' ||
         'Category Pages' ||
         'Network Favorite Pages' ||
-        'Initial Page' => 'Browsing pages',
+        'Initial Page' ||
+        'Return to Home before exiting' => 'Browsing pages',
         'Keyword blocking' ||
         'Tag blocking' ||
         'Comment keyword blocking' => 'Content filters',
@@ -223,7 +227,7 @@ class _SettingsSearchEntry {
         'Custom translation script' ||
         'Test translation' => 'Translation services',
         'Custom languages' ||
-        'Translation models' ||
+        'Model management' ||
         'Translation prompt' => 'Models & languages',
         'Text removal' ||
         'Pages per pre-translation request' ||
@@ -231,6 +235,7 @@ class _SettingsSearchEntry {
         'Image download concurrency' ||
         'Translation request concurrency' => 'Advanced translation settings',
         'How AI translation works' ||
+        'Show translation guide automatically' ||
         'Clear translation results' => 'Help & cleanup',
         _ => 'Translation preferences',
       };
@@ -319,6 +324,12 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
     keywords: ["language", "source"],
   ),
   _SettingsSearchEntry("Initial Page", 4),
+  _SettingsSearchEntry(
+    'Return to Home before exiting',
+    4,
+    keywords: ['back', 'exit', 'gesture'],
+    visible: () => App.isMobile,
+  ),
   _SettingsSearchEntry("Display mode of comic list", 4),
   _SettingsSearchEntry("Comic Source", 4, keywords: ["source", "extension"]),
   _SettingsSearchEntry(
@@ -459,6 +470,11 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
   ),
   _SettingsSearchEntry('Test translation', 8, keywords: ['API', 'test']),
   _SettingsSearchEntry(
+    'Show translation guide automatically',
+    8,
+    keywords: ['help', 'disable', 'guide'],
+  ),
+  _SettingsSearchEntry(
     "Custom translation script",
     8,
     keywords: ["API", "javascript", "translate"],
@@ -470,7 +486,11 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
   ),
   _SettingsSearchEntry("Performance mode", 8, keywords: ["speed", "mobile"]),
   _SettingsSearchEntry("Text removal", 8, keywords: ["erase", "inpaint"]),
-  _SettingsSearchEntry("Translation models", 8, keywords: ["OCR", "download"]),
+  _SettingsSearchEntry(
+    "Model management",
+    8,
+    keywords: ["Translation models", "OCR", "PP-OCR", "download"],
+  ),
   _SettingsSearchEntry(
     'Pages per pre-translation request',
     8,
@@ -497,6 +517,11 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
   // --- 0: App / Appearance ---
   _SettingsSearchEntry("Theme Mode", 0, keywords: ["dark", "light"]),
   _SettingsSearchEntry("Theme Color", 0, keywords: ["accent", "color"]),
+  _SettingsSearchEntry(
+    "Holiday effects",
+    0,
+    keywords: ["Merry Christmas", "Happy New Year", "New Year's Day"],
+  ),
   _SettingsSearchEntry(
     "Predictive Back Animation",
     0,
@@ -709,7 +734,7 @@ Widget _buildSettingsSearchResults(
     ).paddingTop(32);
   }
   return ListView.builder(
-    padding: EdgeInsets.zero,
+    padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
     itemCount: results.length,
     itemBuilder: (context, index) {
       final e = results[index];

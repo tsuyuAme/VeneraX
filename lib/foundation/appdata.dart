@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import 'package:venera/foundation/app.dart';
+import 'package:venera/foundation/comic_cover_store.dart';
 import 'package:venera/foundation/follow_update_scope.dart';
 import 'package:venera/foundation/image_translation/llm_translator.dart';
 import 'package:venera/foundation/log.dart';
@@ -20,8 +21,10 @@ class Appdata with Init, ChangeNotifier {
   var searchHistory = <String>[];
 
   bool _isSavingData = false;
+  static const pendingCoversKey = 'webdavCustomCoversSkipped';
 
   Future<void> saveData([bool sync = true]) async {
+    final skippedCovers = isSyncSkipped(ComicCoverStore.settingsKey);
     while (_isSavingData) {
       await Future.delayed(const Duration(milliseconds: 20));
     }
@@ -61,6 +64,10 @@ class Appdata with Init, ChangeNotifier {
       }
     } finally {
       _isSavingData = false;
+    }
+    if (skippedCovers && implicitData[pendingCoversKey] != true) {
+      implicitData[pendingCoversKey] = true;
+      await writeImplicitData();
     }
     // Collection settings can change in place without invoking Settings.[]=.
     notifyListeners();
@@ -187,6 +194,9 @@ class Appdata with Init, ChangeNotifier {
     "imageTranslationOcrWorkers",
     "imageTranslationImageConcurrency",
     "imageTranslationLlmConcurrency",
+    // Installed model files and their performance costs are device-specific.
+    "imageTranslationBubbleEnhancement",
+    "imageTranslationStrokeEnhancement",
     // Shortcuts follow the machine: modifiers differ between macOS and the
     // rest, and a global hotkey free on one PC may be taken on another.
     "keyboardShortcuts",
@@ -348,14 +358,11 @@ class Appdata with Init, ChangeNotifier {
             : 'custom';
       }
       searchHistory = List.from(json['searchHistory']);
+      if (!App.isBackgroundTask) await ComicCoverStore.pruneUnusedAtStartup(loadedSettings);
     } catch (e) {
       Log.error("Appdata", "Failed to load appdata", e);
       Log.info("Appdata", "Resetting appdata");
       file.deleteIgnoreError();
-    }
-    if ((settings["deviceId"] as String).isEmpty) {
-      settings._data["deviceId"] = const Uuid().v4();
-      await saveData(false);
     }
     try {
       var implicitDataFile = File(FilePath.join(dataPath, 'implicitData.json'));
@@ -367,6 +374,10 @@ class Appdata with Init, ChangeNotifier {
       Log.info("Appdata", "Resetting implicit data");
       var implicitDataFile = File(FilePath.join(dataPath, 'implicitData.json'));
       implicitDataFile.deleteIgnoreError();
+    }
+    if ((settings["deviceId"] as String).isEmpty) {
+      settings._data["deviceId"] = const Uuid().v4();
+      await saveData(false);
     }
     _initSourceTypeRegistry();
     LlmProviderStore.migrateLegacyIfNeeded();
@@ -392,6 +403,8 @@ class Settings with ChangeNotifier {
     'comicTileScale': 1.00, // 0.75-1.25
     'color': 'system', // red, pink, purple, green, orange, blue
     'theme_mode': 'system', // light, dark, system
+    'holidayEffects': true,
+    'dismissedHoliday': '',
     'newFavoriteAddTo': 'end', // start, end
     'moveFavoriteAfterRead': 'none', // none, end, start
     'proxy': 'system', // direct, system, proxy string
@@ -473,6 +486,7 @@ class Settings with ChangeNotifier {
     // each other's history on every upload.
     'webdavBackupRetention': 10,
     "disableSyncFields": "", // "field1, field2, ..."
+    "customComicCovers": <String, dynamic>{},
     'dataVersion': 0,
     'quickFavorite': null,
     'enableTurnPageByVolumeKey': true,
@@ -521,6 +535,7 @@ class Settings with ChangeNotifier {
     'followUpdatesCheckOnStart': true,
     'followUpdatesFixedTime': '',
     'initialPage': '0',
+    'returnToHomeOnBack': true,
     'searchShortcuts': [],
     'comicListDisplayMode': 'paging', // paging, continuous
     'showPageNumberInReader': true,
@@ -630,6 +645,8 @@ class Settings with ChangeNotifier {
     // Dart 估文字笔画并用邻域填充抹掉原文，仅在需要时加描边/半透明底（默认）。
     // 渲染图缓存键会带此模式的标记，切换后自动从已存文本重渲，不重跑 OCR/翻译。
     'imageTranslationInpaintMode': 'smart', // patch, smart
+    'imageTranslationScope': 'all',
+    'imageTranslationBubbleEnhancement': true,
   };
 
   operator [](String key) {

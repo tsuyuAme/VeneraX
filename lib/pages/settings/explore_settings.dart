@@ -201,6 +201,11 @@ class _ExploreSettingsState extends State<ExploreSettings> {
                 '3': "Categories Page".tl,
               },
             ),
+            if (App.isMobile)
+              _SwitchSetting(
+                title: 'Return to Home before exiting'.tl,
+                settingKey: 'returnToHomeOnBack',
+              ),
           ],
         ),
         _SettingsSection(

@@ -13,6 +13,8 @@ import 'package:venera/utils/translations.dart';
 
 import 'app.dart';
 import 'appdata.dart';
+import 'comic_collection_store.dart';
+import 'comic_cover_store.dart';
 import 'comic_source/comic_source.dart';
 import 'comic_state_repository.dart';
 import 'comic_type.dart';
@@ -22,6 +24,7 @@ import 'follow_update_result.dart';
 import 'follow_update_tasks.dart';
 import 'history.dart';
 import 'image_provider/base_image_provider.dart';
+import 'image_provider/comic_image_codec.dart';
 import 'local.dart';
 import 'log.dart';
 
@@ -368,23 +371,39 @@ class ReadingWidgetService with WidgetsBindingObserver {
         final count = active ? comics.length : math.min(2, comics.length);
         final snapshot = snapshots[kind]!;
         final items = snapshot['items']! as List<Map<String, Object>>;
+        var changed = false;
         for (var i = 0; i < count; i++) {
           if (revision != _revision) return;
           final comic = comics[i];
           final key = _coverKey(comic);
           var path = _covers[key];
           if (path == null || !File(path).existsSync()) {
+            final originalCover = comic.cover;
+            _covers.remove(key);
             path = await _thumbnail(comic, revision);
             if (revision != _revision) return;
-            if (path.isNotEmpty) _covers[key] = path;
+            // Loading online history can resolve and replace its cover URL.
+            if (path.isNotEmpty) {
+              final resolvedKey = comic.cover == originalCover ? key : _coverKey(comic);
+              _covers[resolvedKey] = path;
+            }
           }
-          items[i]['coverPath'] = path;
+          if (items[i]['coverPath'] != path) {
+            items[i]['coverPath'] = path;
+            changed = true;
+          }
+          // The compact card only shows the first cover. Publish it before
+          // slower requests can be suspended when the app goes to background.
+          if (changed && (i == 0 || i == count - 1)) {
+            _saveCovers();
+            await readingWidgetChannel.invokeMethod<void>(
+              'update',
+              jsonEncode(snapshot),
+            );
+            if (revision != _revision) return;
+            changed = false;
+          }
         }
-        await readingWidgetChannel.invokeMethod<void>(
-          'update',
-          jsonEncode(snapshot),
-        );
-        if (revision != _revision) return;
       }
       if (ReadingWidgetKind.values.every(kinds.contains)) {
         _pruneCovers(collections.values.expand((items) => items));
@@ -477,7 +496,15 @@ class ReadingWidgetService with WidgetsBindingObserver {
   }
 
   String _coverKey(Comic comic) =>
-      jsonEncode([readingWidgetComicType(comic).value, comic.id, comic.cover]);
+      jsonEncode([
+        readingWidgetComicType(comic).value,
+        comic.id,
+        ComicCoverStore.reference(comic.sourceKey, comic.id) ??
+            (ComicCollectionStore.isCollectionSourceKey(comic.sourceKey)
+                ? ComicCollectionStore.find(comic.id)?.displayCover
+                : null) ??
+            comic.cover,
+      ]);
 
   Directory get _directory =>
       Directory(FilePath.join(App.dataPath, 'reading_widget_covers'));
@@ -534,19 +561,18 @@ class ReadingWidgetService with WidgetsBindingObserver {
                   (provider! as BaseImageProvider).load(chunks, checkCurrent))
               .timeout(const Duration(seconds: 8));
       checkCurrent();
-      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-      ui.ImageDescriptor? descriptor;
       ui.Codec? codec;
       ui.Image? image;
       try {
-        descriptor = await ui.ImageDescriptor.encoded(buffer);
-        final scale = math.min(
-          1.0,
-          math.min(240 / descriptor.width, 320 / descriptor.height),
-        );
-        codec = await descriptor.instantiateCodec(
-          targetWidth: math.max(1, (descriptor.width * scale).round()),
-          targetHeight: math.max(1, (descriptor.height * scale).round()),
+        codec = await decodeComicImage(
+          bytes,
+          getTargetSize: (width, height) {
+            final scale = math.min(1.0, math.min(240 / width, 320 / height));
+            return ui.TargetImageSize(
+              width: math.max(1, (width * scale).round()),
+              height: math.max(1, (height * scale).round()),
+            );
+          },
         );
         image = (await codec.getNextFrame()).image;
         final png = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -563,8 +589,6 @@ class ReadingWidgetService with WidgetsBindingObserver {
       } finally {
         image?.dispose();
         codec?.dispose();
-        descriptor?.dispose();
-        buffer.dispose();
       }
     } catch (_) {
       return '';

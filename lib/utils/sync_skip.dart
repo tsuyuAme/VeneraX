@@ -45,9 +45,12 @@ const syncSkipCategories = <SyncSkipCategory>[
     [
       "color",
       "theme_mode",
+      "holidayEffects",
+      "dismissedHoliday",
       "comicDisplayMode",
       "comicTileScale",
       "initialPage",
+      "returnToHomeOnBack",
       "homeSections",
       "imageFavoritesTabs",
       "comicCollectionDetailDisplayMode",
@@ -130,6 +133,7 @@ const syncSkipCategories = <SyncSkipCategory>[
       "imageTranslationCustomSources",
       "imageTranslationCustomDetector",
       "imageTranslationInpaintMode",
+      "imageTranslationScope",
       "imageTranslationHfEndpoint",
       // Legacy single-provider keys, still read by the provider migration.
       "imageTranslationLlmUrl",
@@ -164,6 +168,12 @@ const syncSkipCategories = <SyncSkipCategory>[
       "showCollectionStatusOnTile",
       "showPageCountOnTile",
     ],
+  ),
+  SyncSkipCategory(
+    'customCovers',
+    'Custom covers',
+    'Cover choices and images for comics and collections',
+    ['customComicCovers'],
   ),
   SyncSkipCategory(
     'searchHistory',

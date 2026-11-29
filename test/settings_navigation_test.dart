@@ -88,7 +88,50 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    testWidgets('Back to Home can be found and turned off in $locale', (
+      tester,
+    ) async {
+      const title = 'Return to Home before exiting';
+      const key = 'returnToHomeOnBack';
+      final original = appdata.settings[key];
+      addTearDown(() => appdata.settings[key] = original);
+      appdata.settings['language'] = locale;
+      await open(tester, 390);
+      await search(tester, title);
+
+      final toggle = find.descendant(
+        of: find.widgetWithText(ListTile, title.tl),
+        matching: find.byType(Switch),
+      );
+      expect(tester.widget<Switch>(toggle).value, isTrue);
+      await tester.runAsync(() async {
+        await tester.tap(toggle);
+        await appdata.saveData(false);
+      });
+      await tester.pumpAndSettle();
+      expect(appdata.settings[key], isFalse);
+    });
   }
+
+  testWidgets(
+    'desktop hides Back to Home in search and browsing settings at phone width',
+    (tester) async {
+      const title = 'Return to Home before exiting';
+      await open(tester, 390);
+      await tester.enterText(find.byType(TextField).first, title);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('settings-result-$title')),
+        findsNothing,
+      );
+
+      await search(tester, 'Initial Page');
+      expect(find.widgetWithText(ListTile, 'Initial Page'), findsOneWidget);
+      expect(find.text(title), findsNothing);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
 
   testWidgets(
     'wide settings starts populated and switches categories',
@@ -235,7 +278,7 @@ void main() {
     await open(tester, 900);
     await tester.tap(find.byKey(const ValueKey('settings-category-8')));
     await tester.pumpAndSettle();
-    await openSection(tester, 'Translation models');
+    await openSection(tester, 'Model management');
     final models = find.byType(TranslationModelsPage);
     expect(models, findsOneWidget);
     final detailSurface = find

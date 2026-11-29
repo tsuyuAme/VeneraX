@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:venera/components/components.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
+import 'package:venera/foundation/image_translation/translation_config.dart';
 import 'package:venera/pages/settings/settings_page.dart';
 import 'package:venera/utils/translations.dart';
 
@@ -62,6 +63,25 @@ void main() {
   Future<void> select(WidgetTester tester, String title) async {
     await tester.tap(find.byKey(ValueKey('settings-result-$title')));
     await tester.pumpAndSettle();
+  }
+
+  for (final (locale, description) in [
+    ('en-US', 'Sharpen blurry images or adjust clarity at render time'),
+    ('zh-CN', '在渲染时锐化模糊图像或调整清晰度'),
+    ('zh-TW', '在算圖時銳化模糊圖像或調整清晰度'),
+  ]) {
+    testWidgets('image enhancement shows its description in $locale', (
+      tester,
+    ) async {
+      appdata.settings['language'] = locale;
+      await open(tester);
+      final section = find.text('Image processing / enhancement'.tl);
+      await tester.ensureVisible(section);
+      await tester.pumpAndSettle();
+      await tester.tap(section);
+      await tester.pumpAndSettle();
+      expect(find.text(description), findsOneWidget);
+    });
   }
 
   testWidgets('search stays at the top, scopes results and clears', (
@@ -178,6 +198,54 @@ void main() {
     },
   );
 
+  for (final viaLanguages in [false, true]) {
+    testWidgets(
+      'model management reports changes through the language shortcut: $viaLanguages',
+      (tester) async {
+        const key = TranslationConfig.bubbleEnhancementKey;
+        final previous = appdata.settings[key];
+        addTearDown(() => appdata.settings[key] = previous);
+        final changed = <String>[];
+        await open(tester, onChanged: changed.add);
+        await search(tester, 'AI Translation');
+        await select(tester, 'AI Translation');
+        await tester.tap(find.text('AI Translation'));
+        await tester.pumpAndSettle();
+        final section = find.text('Models & languages');
+        await tester.ensureVisible(section);
+        await tester.pumpAndSettle();
+        await tester.tap(section);
+        await tester.pumpAndSettle();
+        final models = find.widgetWithText(
+          ListTile,
+          viaLanguages ? 'Custom languages' : 'Model management',
+        );
+        await tester.ensureVisible(models);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(of: models, matching: find.text('Manage')),
+        );
+        await tester.pumpAndSettle();
+        if (viaLanguages) {
+          await tester.tap(find.widgetWithText(ListTile, 'Model management'));
+          await tester.pumpAndSettle();
+        }
+        expect(find.byType(TranslationModelsPage), findsOneWidget);
+        appdata.settings[key] = !TranslationConfig.bubbleEnhancementEnabled;
+        expect(changed, isEmpty);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.byType(TranslationModelsPage), findsNothing);
+        if (viaLanguages) {
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+        }
+        expect(changed, [key]);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'sidebar search fits above the keyboard and back closes only the sidebar',
     (tester) async {
@@ -197,6 +265,7 @@ void main() {
                     comicId: 'comic',
                     comicSource: 'source',
                   ),
+                  addBottomPadding: false,
                 ),
                 child: const Text('Open settings'),
               ),
@@ -206,8 +275,11 @@ void main() {
       );
       await tester.tap(find.text('Open settings'));
       await tester.pumpAndSettle();
+      expect(tester.getRect(find.byType(ReaderSettings)).bottom, 844);
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      tester.view.padding = const FakeViewPadding(top: 24);
       await search(tester, 'Split wide pages');
+      expect(tester.getRect(find.byType(ReaderSettings)).bottom, 544);
       final result = find.byKey(
         const ValueKey('settings-result-Split wide pages'),
       );
@@ -232,6 +304,7 @@ void main() {
     (tester) async {
       tester.view.physicalSize = const Size(2560, 1440);
       tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(bottom: 32);
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         MaterialApp(
@@ -254,6 +327,7 @@ void main() {
                           ),
                         ),
                         width: 400,
+                        addBottomPadding: false,
                       ),
                       child: const Text('Open settings'),
                     ),
@@ -271,6 +345,7 @@ void main() {
         final bounds = tester.getRect(find.byType(ReaderSettings).last);
         expect(bounds.left, closeTo(2160, 0.01));
         expect(bounds.width, closeTo(400, 0.01));
+        expect(bounds.bottom, 1440);
         expect(find.text('Reader canvas'), findsOneWidget);
         expect(
           tester.getRect(find.text('Reader canvas')).right,
