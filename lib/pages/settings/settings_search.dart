@@ -39,7 +39,7 @@ class _SettingsSearchEntry {
   String? get fallbackTitle => switch (title) {
     'Paged comic reading mode' => 'Adaptive reading mode',
     'Night mode color' || 'Night mode intensity' => 'Night mode',
-    'Long press zoom position' => 'Long press to zoom',
+    'Long press zoom position' => 'Long press action',
     'Custom tap-to-turn zones' => 'Page turn mode',
     'Top edge tap' ||
     'Bottom edge tap' ||
@@ -105,7 +105,7 @@ class _SettingsSearchEntry {
       if (const [
         'Page turn mode',
         'Double tap to zoom',
-        'Long press to zoom',
+        'Long press action',
         'Long press zoom position',
         'Turn page by volume keys',
         'Custom tap-to-turn zones',
@@ -173,16 +173,14 @@ class _SettingsSearchEntry {
     }
     if (category == 3) {
       return switch (title) {
-        'Data Sync' ||
-        'Sync Mode' ||
-        'Backups to keep per platform' => 'WebDAV Sync',
         'Sync Local Comics' ||
+        'Sync Local Comic Images' ||
         'Skip Sync Items' ||
         'Use Proxy for Sync' => 'Sync preferences',
         'Export App Data' ||
         'Export Translation Results' ||
         'Import App Data' => 'Data import & export',
-        _ => 'Data management',
+        _ => 'WebDAV Sync',
       };
     }
     if (category == 4) {
@@ -268,7 +266,7 @@ class _SettingsSearchEntry {
       'Reading mode',
       'Favorite actions',
       'WebDAV Sync',
-      'Data management',
+      'Data import & export',
       'Browsing',
       'Comic sources',
       'Connection',
@@ -388,7 +386,11 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
   _SettingsSearchEntry("Mouse scroll speed", 1, keywords: ["scroll"]),
   _SettingsSearchEntry("Number of images preloaded", 1, keywords: ["preload"]),
   _SettingsSearchEntry("Double tap to zoom", 1, keywords: ["gesture", "zoom"]),
-  _SettingsSearchEntry("Long press to zoom", 1, keywords: ["gesture", "zoom"]),
+  _SettingsSearchEntry(
+    'Long press action',
+    1,
+    keywords: ['gesture', 'zoom', 'image actions', 'right-click'],
+  ),
   _SettingsSearchEntry("Long press zoom position", 1, keywords: ["zoom"]),
   _SettingsSearchEntry('Custom tap-to-turn zones', 1, keywords: ['gesture']),
   _SettingsSearchEntry('Top edge tap', 1, keywords: ['gesture']),
@@ -571,7 +573,7 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
     keywords: ["wifi", "wlan", "download", "data"],
   ),
 
-  // --- 3: Sync & backup ---
+  // --- 3: Sync & data ---
   _SettingsSearchEntry("Export App Data", 3, keywords: ["backup", "export"]),
   _SettingsSearchEntry(
     "Export Translation Results",
@@ -594,6 +596,11 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
     "Sync Local Comics",
     3,
     keywords: ["webdav", "sync", "library"],
+  ),
+  _SettingsSearchEntry(
+    "Sync Local Comic Images",
+    3,
+    keywords: ["webdav", "sync", "image", "picture"],
   ),
   _SettingsSearchEntry(
     "Use Proxy for Sync",

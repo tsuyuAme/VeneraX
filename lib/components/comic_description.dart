@@ -152,19 +152,60 @@ class ComicDescription extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final hasFooter = footer != null;
+        final defaultStyle = DefaultTextStyle.of(context).style;
+        final textScaler = MediaQuery.textScalerOf(context);
+        final titleStyle = defaultStyle.merge(
+          const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
+        );
+        final titleWidth = math.max(
+          0.0,
+          constraints.maxWidth - (titleTrailing == null ? 0 : 48),
+        );
+        final painter = TextPainter(
+          text: TextSpan(text: title.trim(), style: titleStyle),
+          textDirection: Directionality.of(context),
+          textScaler: textScaler,
+          locale: Localizations.maybeLocaleOf(context),
+          maxLines: maxLines,
+          ellipsis: '\u2026',
+        )..layout(maxWidth: titleWidth);
+        var titleLines = maxLines;
+        while (titleLines > 1 && painter.height + 4 > constraints.maxHeight) {
+          painter.maxLines = --titleLines;
+          painter.layout(maxWidth: titleWidth);
+        }
+        final titleHeight = showTitle
+            ? math.max(painter.height, titleTrailing == null ? 0.0 : 48.0) + 4
+            : 0.0;
+        painter.dispose();
+        final showRating =
+            rating != null && constraints.maxHeight >= titleHeight + 17;
+        final rowHeight = constraints.hasBoundedHeight
+            ? _rowHeight(context, [
+                authors,
+                pages,
+                languageLabel,
+                update,
+                source,
+                tagText,
+                status,
+                progress,
+                fallbackDescription,
+              ])
+            : 0.0;
         final titleText = Text(
           title.trim(),
-          style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
-          maxLines: bodyRows.isEmpty && !hasFooter ? maxLines : 1,
+          style: titleStyle,
+          maxLines: titleLines,
           overflow: TextOverflow.ellipsis,
           softWrap: true,
         );
         final visibleRows = _visibleRowCount(
           constraints.maxHeight,
-          rating != null,
+          reservedHeight:
+              titleHeight + (showRating ? 17 : 0) + (hasFooter ? 18 : 0),
+          rowHeight: rowHeight,
           totalRows: bodyRows.length,
-          extraRows: 0,
-          reserveFooter: hasFooter,
         );
         final body = <Widget>[
           if (showTitle) ...[
@@ -172,22 +213,33 @@ class ComicDescription extends StatelessWidget {
               titleText
             else
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(child: titleText),
-                  titleTrailing!,
+                  SizedBox(width: 48, height: 48, child: titleTrailing!),
                 ],
               ),
             const SizedBox(height: 4),
           ],
-          if (rating != null) ...[
-            StarRating(value: rating!, size: 15),
+          if (showRating) ...[
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: StarRating(value: rating!, size: 15),
+            ),
             const SizedBox(height: 2),
           ],
           if (bodyRows.isNotEmpty)
             Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: bodyRows.take(visibleRows).toList(),
+              children: [
+                for (final row in bodyRows.take(visibleRows))
+                  if (constraints.hasBoundedHeight)
+                    SizedBox(height: rowHeight, child: row)
+                  else
+                    row,
+              ],
             ),
         ];
         if (!hasFooter) {
@@ -209,123 +261,46 @@ class ComicDescription extends StatelessWidget {
     );
   }
 
-  /// Upload/update time from plain description parts (EH puts time there).
-  String? _timeFromDescription(List<String> parts) {
-    for (final part in parts) {
-      if (_looksLikeDate(part)) {
-        return _clean(part);
-      }
-    }
-    return null;
-  }
-
-  /// Tags as text: at most two lines, then ellipsis.
-  Widget _tagsTextRow(BuildContext context, String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            height: 18,
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            decoration: BoxDecoration(
-              color: Colors.pinkAccent.toOpacity(0.18),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Center(
-              child: Text(
-                "Tags".tl,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: context.colorScheme.onSurface,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              text,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.25,
-                color: context.colorScheme.onSurface,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Compact footer: time on the left, language on the right.
-  Widget? _metaFooter(
-    BuildContext context,
-    String? time,
-    String? language,
-  ) {
-    if (time == null && language == null) {
-      return null;
-    }
-    final style = TextStyle(
-      fontSize: 10,
-      height: 1.2,
-      color: context.colorScheme.onSurfaceVariant,
-    );
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Expanded(
-            child: Text(
-              time ?? '',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.left,
-              style: style,
-            ),
-          ),
-          if (language != null)
-            Text(
-              language,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.right,
-              style: style,
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// Rows the tile can draw.
-  ///
-  /// An unbounded height means the host scrolls (the detail page) rather than
-  /// clipping, so every row is drawn there; only a fixed-height tile has to
-  /// choose. [reserveFooter] keeps space for the time/language footer.
   int _visibleRowCount(
-    double maxHeight,
-    bool hasRating, {
+    double maxHeight, {
+    required double reservedHeight,
+    required double rowHeight,
     required int totalRows,
     int extraRows = 0,
-    bool reserveFooter = false,
   }) {
-    if (maxHeight.isInfinite) {
+    if (maxHeight.isInfinite || rowHeight <= 0) {
       return totalRows;
     }
-    final reservedHeight = (showTitle
-            ? (titleTrailing == null ? 24 : 52)
-            : 0) +
-        (hasRating ? 20 : 0) +
-        (reserveFooter ? 14 : 0);
-    final count = ((maxHeight - reservedHeight) / 21).floor();
-    // Prefer showing tags: allow up to 6 body rows when height permits.
-    return math.max(1, math.min(6 + extraRows, count));
+    final count = ((maxHeight - reservedHeight) / rowHeight).floor();
+    return count.clamp(0, math.min(totalRows, 5 + extraRows));
+  }
+
+  double _rowHeight(BuildContext context, List<String?> values) {
+    final painter = TextPainter(
+      text: TextSpan(
+        style: DefaultTextStyle.of(context).style,
+        children: [
+          TextSpan(
+            text:
+                '${['Authors'.tl, 'Pages'.tl, 'Language'.tl, 'Update'.tl, 'Source'.tl, 'Tags'.tl, 'Status'.tl, 'Progress'.tl, 'Description'.tl].join('\n')}\n',
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+          ),
+          TextSpan(
+            text: values.whereType<String>().join('\n'),
+            style: const TextStyle(fontSize: 12),
+          ),
+        ],
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+    )..layout();
+    final height = painter.computeLineMetrics().fold<double>(
+      18,
+      (height, line) => math.max(height, line.height),
+    );
+    painter.dispose();
+    return height + 3;
   }
 
   void _copy(BuildContext context, String text) {
@@ -339,52 +314,61 @@ class ComicDescription extends StatelessWidget {
     String value,
     Color color,
   ) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Container(
-            height: 18,
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            decoration: BoxDecoration(
-              color: color.toOpacity(0.18),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Center(
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: context.colorScheme.onSurface,
+    return LayoutBuilder(
+      builder: (context, constraints) => Padding(
+        padding: const EdgeInsets.only(bottom: 3),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth / 3),
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 18),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                decoration: BoxDecoration(
+                  color: color.toOpacity(0.18),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: context.colorScheme.onSurface,
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: () {
-              final valueText = Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: context.colorScheme.onSurfaceVariant,
-                ),
-              );
-              if (!enableLongPressCopy) {
-                return valueText;
-              }
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onLongPress: () => _copy(context, value),
-                child: valueText,
-              );
-            }(),
-          ),
-        ],
+            const SizedBox(width: 6),
+            Expanded(
+              child: () {
+                final valueText = Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: context.colorScheme.onSurfaceVariant,
+                  ),
+                );
+                if (!enableLongPressCopy) {
+                  return valueText;
+                }
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onLongPress: () => _copy(context, value),
+                  child: valueText,
+                );
+              }(),
+            ),
+          ],
+        ),
       ),
     );
   }

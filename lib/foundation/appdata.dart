@@ -456,6 +456,7 @@ class Settings with ChangeNotifier {
     'downloadWifiOnly': false, // pause active downloads on metered networks
     'minimizeToTray': false, // Windows 关闭窗口时最小化到系统托盘
     'enableLongPressToZoom': true,
+    'longPressAction': 'menu', // menu, zoom, none
     'longPressZoomPosition': "press", // press, center
     'checkUpdateOnStart': true,
     'autoCleanHistoryDays': '0', // retention days; '0' keeps history forever
@@ -526,6 +527,8 @@ class Settings with ChangeNotifier {
     'followUpdatesFolders': [],
     'followUpdatesAllFolders': false,
     'followUpdatesFoldersMigrated': false,
+    // Per-source user choice; omitted sources keep date comparison.
+    'followUpdatesSourceModes': <String, dynamic>{},
     // Hours a comic stays "recently checked" before an automatic check picks it
     // up again (#263). 24 matches the previous fixed behavior.
     'followUpdatesIntervalHours': 24,

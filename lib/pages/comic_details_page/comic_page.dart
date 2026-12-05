@@ -518,9 +518,10 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
     final tags = entries.expand((item) => matchingBlockedTags(item.tags)).toSet();
     showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Matched blocking rules'.tl),
-        scrollable: true,
+      builder: (context) => ContentDialog(
+        title: 'Matched blocking rules'.tl,
+        tone: DialogTone.info,
+        icon: Icons.info_outline,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -539,7 +540,10 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text('Close'.tl)),
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text('Close'.tl),
+          ),
         ],
       ),
     );

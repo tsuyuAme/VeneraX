@@ -80,6 +80,7 @@ const syncSkipCategories = <SyncSkipCategory>[
       "autoPageTurningMode",
       "autoScrollSpeed",
       "enableLongPressToZoom",
+      "longPressAction",
       "longPressZoomPosition",
       "enableTurnPageByVolumeKey",
       "enableClockAndBatteryInfoInReader",
@@ -200,11 +201,12 @@ const syncSkipCategories = <SyncSkipCategory>[
   SyncSkipCategory(
     'followUpdates',
     "Follow Updates",
-    "Check interval, check on startup and scheduled check time",
+    "Detection method, check interval, check on startup and scheduled check time",
     [
       "followUpdatesIntervalHours",
       "followUpdatesCheckOnStart",
       "followUpdatesFixedTime",
+      "followUpdatesSourceModes",
     ],
   ),
   SyncSkipCategory(
