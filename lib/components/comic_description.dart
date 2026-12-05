@@ -261,6 +261,90 @@ class ComicDescription extends StatelessWidget {
     );
   }
 
+  /// Tags as text: at most two lines, then ellipsis.
+  Widget _tagsTextRow(BuildContext context, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            height: 18,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              color: Colors.pinkAccent.toOpacity(0.18),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Center(
+              child: Text(
+                "Tags".tl,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: context.colorScheme.onSurface,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.25,
+                color: context.colorScheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Compact footer: time on the left, language on the right.
+  Widget? _metaFooter(
+    BuildContext context,
+    String? time,
+    String? language,
+  ) {
+    if (time == null && language == null) {
+      return null;
+    }
+    final style = TextStyle(
+      fontSize: 10,
+      height: 1.2,
+      color: context.colorScheme.onSurfaceVariant,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Text(
+              time ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.left,
+              style: style,
+            ),
+          ),
+          if (language != null)
+            Text(
+              language,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: style,
+            ),
+        ],
+      ),
+    );
+  }
+
   int _visibleRowCount(
     double maxHeight, {
     required double reservedHeight,
