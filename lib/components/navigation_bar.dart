@@ -199,10 +199,25 @@ class NaviPaneState extends State<NaviPane>
           )
         : EdgeInsets.zero;
     return _NaviPopScope(
-      action: () async {
-        if (!await Navigator.of(context).maybePop() && mounted) {
-          await SystemNavigator.pop();
+      action: () {
+        final root = App.rootNavigatorKey.currentState;
+        if (root != null && root.canPop()) {
+          root.pop();
+          return;
         }
+        final main = App.mainNavigatorKey?.currentState;
+        if (main != null && main.canPop()) {
+          main.maybePop();
+          return;
+        }
+        if (App.secondaryNavigatorActive) {
+          final secondary = App.secondaryNavigatorKey?.currentState;
+          if (secondary != null && secondary.canPop()) {
+            secondary.pop();
+            return;
+          }
+        }
+        SystemNavigator.pop();
       },
       popGesture: App.isIOS && context.width >= changePoint,
       child: AnimatedBuilder(
@@ -253,9 +268,20 @@ class NaviPaneState extends State<NaviPane>
       child: ListenableBuilder(
         listenable: appdata.settings,
         builder: (context, child) => PopScope<Object?>(
-          canPop: _canPop && !_shouldReturnHome,
+          canPop: _canPop &&
+              !_shouldReturnHome &&
+              !(App.secondaryNavigatorActive &&
+                  (App.secondaryNavigatorKey?.currentState?.canPop() ??
+                      false)),
           onPopInvokedWithResult: (didPop, result) async {
             if (didPop) return;
+            if (App.secondaryNavigatorActive) {
+              final secondary = App.secondaryNavigatorKey?.currentState;
+              if (secondary != null && secondary.canPop()) {
+                secondary.maybePop(result);
+                return;
+              }
+            }
             final handled = await widget.navigatorKey.currentState?.maybePop(
               result,
             );

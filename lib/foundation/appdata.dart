@@ -539,6 +539,7 @@ class Settings with ChangeNotifier {
     'followUpdatesFixedTime': '',
     'initialPage': '0',
     'returnToHomeOnBack': true,
+    'searchShortcuts': [],
     'comicListDisplayMode': 'paging', // paging, continuous
     'showPageNumberInReader': true,
     'showSingleImageOnFirstPage': false,
