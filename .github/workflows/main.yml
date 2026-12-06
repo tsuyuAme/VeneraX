@@ -266,7 +266,11 @@ jobs:
             exit 1
           }
 
-          previous_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          previous_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
+          if [ -z "${previous_tag:-}" ]; then
+            echo "No published release yet, skip signature continuity check"
+            exit 0
+          fi
           previous_apk="previous-apk/VeneraX-${previous_tag#v}.apk"
           mkdir -p previous-apk
           gh release download "$previous_tag" \
