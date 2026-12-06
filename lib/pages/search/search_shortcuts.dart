@@ -43,6 +43,70 @@ String normalizeAuthorName(String value) {
   return s.replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
 }
 
+/// Author names carried by a list result: author-namespace tags (e-hentai) and
+/// the subtitle (wnacg / picacg / jm put the author there).
+List<String> comicAuthorNames(Comic comic) {
+  final out = <String>[];
+  for (final tag in comic.tags ?? const <String>[]) {
+    final idx = tag.indexOf(':');
+    if (idx <= 0) continue;
+    final namespace = tag.substring(0, idx);
+    if (!isAuthorNamespace(namespace)) continue;
+    final name = tag.substring(idx + 1).trim();
+    if (name.isNotEmpty) out.add(name);
+  }
+  final subtitle = comic.subtitle?.trim() ?? '';
+  if (subtitle.isNotEmpty) {
+    // Multi-author separators used by these sources.
+    for (final part in subtitle.split(RegExp(r'[&/,、，]'))) {
+      final name = part.trim();
+      if (name.isNotEmpty) out.add(name);
+    }
+  }
+  return out;
+}
+
+/// Whether a list result was authored by one of [artists] (normalized
+/// comparison). Pass every known alias of the artist (display name + original
+/// tag) so sources returning either form still match.
+/// Pure string matching on already-fetched data — no extra requests.
+bool comicMatchesAnyAuthor(Comic comic, Iterable<String> artists) {
+  final targets = <String>{};
+  for (final artist in artists) {
+    final n = normalizeAuthorName(artist);
+    if (n.isNotEmpty) targets.add(n);
+  }
+  if (targets.isEmpty) return false;
+  for (final name in comicAuthorNames(comic)) {
+    if (targets.contains(normalizeAuthorName(name))) return true;
+  }
+  return false;
+}
+
+/// Convenience wrapper for a single artist name.
+bool comicMatchesAuthor(Comic comic, String artist) =>
+    comicMatchesAnyAuthor(comic, [artist]);
+
+/// All names a followed artist may appear as on a source: display name plus
+/// the original tag.
+List<String> authorAliases(String name, [SearchShortcut? shortcut]) {
+  final out = <String>[];
+  final seen = <String>{};
+  void add(String value) {
+    final n = normalizeAuthorName(value);
+    if (n.isEmpty || !seen.add(n)) return;
+    out.add(value);
+  }
+
+  add(name);
+  if (shortcut != null) {
+    add(shortcut.value);
+    final raw = shortcut.rawValue;
+    if (raw != null) add(raw);
+  }
+  return out;
+}
+
 class SearchShortcut {
   const SearchShortcut({
     required this.kind,
@@ -371,7 +435,13 @@ void openSearchShortcut(BuildContext context, SearchShortcut shortcut) {
   // Aggregated / cross-source search: always the bare name, never "artist:xxx".
   // (EH's onClickTag builds "artist:name" which is only valid inside EH.)
   final keyword = shortcut.value.trim();
-  context.to(() => AggregatedSearchPage(keyword: keyword));
+  context.to(
+    () => AggregatedSearchPage(
+      keyword: keyword,
+      authorNames:
+          shortcut.isAuthor ? authorAliases(keyword, shortcut) : null,
+    ),
+  );
 }
 
 /// Open within the original source only (keeps EH `artist:` tag search).
@@ -384,7 +454,14 @@ void openSearchShortcutInSource(BuildContext context, SearchShortcut shortcut) {
     target.jump(context);
     return;
   }
-  context.to(() => AggregatedSearchPage(keyword: shortcut.value));
+  context.to(
+    () => AggregatedSearchPage(
+      keyword: shortcut.value,
+      authorNames: shortcut.isAuthor
+          ? authorAliases(shortcut.value, shortcut)
+          : null,
+    ),
+  );
 }
 
 
@@ -496,6 +573,7 @@ Future<void> showFavoriteAuthorDialog({
     rawValue: bare.isNotEmpty && bare.toLowerCase() != name.toLowerCase()
         ? bare
         : draft.rawValue,
+    avatar: draft.avatar,
   );
   SearchShortcutManager.instance.add(saved);
   if (context.mounted) {
@@ -555,7 +633,10 @@ void showSearchShortcutMenu({
           text: 'Aggregated Search'.tl,
           onClick: () {
             context.to(
-              () => AggregatedSearchPage(keyword: shortcut.value),
+              () => AggregatedSearchPage(
+                keyword: shortcut.value,
+                authorNames: authorAliases(shortcut.value, shortcut),
+              ),
             );
           },
         ),

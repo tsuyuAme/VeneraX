@@ -76,8 +76,15 @@ class _ArtistFavoritesPageState extends State<ArtistFavoritesPage> {
     return out;
   }
 
-  void _openSearch(String name) {
-    context.to(() => AggregatedSearchPage(keyword: name));
+  void _openSearch(String name, SearchShortcut? shortcut) {
+    // Filter results by the author tag (display name + original tag) so comics
+    // whose *title* merely contains the keyword don't pollute the artist list.
+    context.to(
+      () => AggregatedSearchPage(
+        keyword: name,
+        authorNames: authorAliases(name, shortcut),
+      ),
+    );
   }
 
   void _copy(String name) {
@@ -191,11 +198,19 @@ class _ArtistFavoritesPageState extends State<ArtistFavoritesPage> {
                 (context, index) {
                   final entry = list[index];
                   final name = entry.key;
-                  final sources = entry.value.join(', ');
+                  final shortcut = avatarIndex[normalizeAuthorName(name)];
+                  final rawName = shortcut?.rawValue;
+                  final sources = [
+                    entry.value.join(', '),
+                    if (rawName != null &&
+                        normalizeAuthorName(rawName) !=
+                            normalizeAuthorName(name))
+                      rawName,
+                  ].join(' · ');
                   return ListTile(
                     leading: _ArtistAvatar(
                       name: name,
-                      shortcut: avatarIndex[normalizeAuthorName(name)],
+                      shortcut: shortcut,
                     ),
                     title: Text(name),
                     subtitle: Text(sources),
@@ -219,7 +234,7 @@ class _ArtistFavoritesPageState extends State<ArtistFavoritesPage> {
                         ),
                       ],
                     ),
-                    onTap: () => _openSearch(name),
+                    onTap: () => _openSearch(name, shortcut),
                     onLongPress: () => _edit(name),
                   );
                 },

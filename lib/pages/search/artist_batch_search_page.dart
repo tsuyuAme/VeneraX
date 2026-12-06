@@ -58,13 +58,14 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
     return best;
   }
 
-  int _compareByTimeDesc(Comic a, Comic b) {
-    final da = _comicDate(a);
-    final db = _comicDate(b);
-    if (da == null && db == null) return 0;
-    if (da == null) return 1;
-    if (db == null) return -1;
-    return db.compareTo(da);
+  /// All known names for an artist (display name + original tag).
+  List<String> _aliasesFor(String artist) {
+    for (final s in SearchShortcutManager.instance.all) {
+      if (s.isAuthor && s.matchesAuthorName(artist)) {
+        return authorAliases(artist, s);
+      }
+    }
+    return authorAliases(artist);
   }
 
   Future<Res<List<Comic>>?> _searchOne(
@@ -107,12 +108,22 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
     final sourceHadComics = {for (final s in widget.sources) s.key: false};
     final sourceFailed = <String, String>{};
 
-    const concurrency = 4;
+    // DOM parsing for every task runs on the UI isolate (js_engine's
+    // handleHtmlCallback -> package:html), and each task issues dozens of
+    // DOM round trips. A long unbroken chain starves the 1s heartbeat that the
+    // native watchdog requires, so the app is killed after 10s. Keep
+    // concurrency low and yield between tasks so the heartbeat can fire.
+    const concurrency = 2;
     var index = 0;
     final tasks = <({ComicSource source, String artist})>[
       for (final artist in widget.artists)
         for (final source in widget.sources) (source: source, artist: artist),
     ];
+
+    // All known names per artist (display + original tag) for local filtering.
+    final aliases = <String, List<String>>{
+      for (final artist in widget.artists) artist: _aliasesFor(artist),
+    };
 
     Future<void> worker() async {
       while (true) {
@@ -128,7 +139,14 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
           );
           continue;
         }
-        final list = res.data ?? const <Comic>[];
+        // Verify the author locally on already-fetched results (no extra
+        // requests) so comics whose title merely contains the keyword are
+        // dropped.
+        final names = aliases[t.artist] ?? [t.artist];
+        final list = <Comic>[
+          for (final c in res.data ?? const <Comic>[])
+            if (comicMatchesAnyAuthor(c, names)) c,
+        ];
         if (list.isNotEmpty) {
           sourceHadComics[t.source.key] = true;
         }
@@ -136,13 +154,33 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
           final key = '${c.sourceKey}\u0000${c.id}';
           if (seen.add(key)) out.add(c);
         }
+        // Give the UI isolate a breather so timers (heartbeat) and frames can
+        // run between two DOM-heavy tasks.
+        await Future.delayed(const Duration(milliseconds: 25));
+        if (i % 5 == 4) {
+          await Future.delayed(const Duration(milliseconds: 120));
+        }
       }
     }
 
     await Future.wait(List.generate(concurrency, (_) => worker()));
 
     // Sort newest first (sources that omit dates sink to the bottom).
-    out.sort(_compareByTimeDesc);
+    // Dates are extracted once per comic instead of once per comparison.
+    final dated = <({Comic comic, DateTime? date})>[
+      for (final c in out) (comic: c, date: _comicDate(c)),
+    ];
+    dated.sort((a, b) {
+      final da = a.date;
+      final db = b.date;
+      if (da == null && db == null) return 0;
+      if (da == null) return 1;
+      if (db == null) return -1;
+      return db.compareTo(da);
+    });
+    out
+      ..clear()
+      ..addAll(dated.map((e) => e.comic));
 
     if (page == 1) {
       _emptyOrFailed

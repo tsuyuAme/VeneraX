@@ -590,24 +590,30 @@ abstract mixin class _ComicPageActions {
   }
 
   /// Follow / unfollow the artist from the author chip's heart.
-  /// The comic's own cover doubles as the artist avatar in the artist list.
-  void toggleFollowAuthor(String author, String? namespace) {
+  /// Following opens the name-selection dialog (romanized vs translated name);
+  /// unfollowing removes every binding of this artist.
+  Future<void> toggleFollowAuthor(String author, String? namespace) async {
     final source = comicSource;
     if (source == null) return;
     final ns = (namespace == null || namespace.trim().isEmpty)
         ? 'author'
         : namespace;
-    final followed = SearchShortcutManager.instance.toggleAuthor(
+    final manager = SearchShortcutManager.instance;
+    if (manager.isAuthorFollowed(author)) {
+      manager.toggleAuthor(sourceKey: source.key, name: author, namespace: ns);
+      App.rootContext.showMessage(message: 'Artist unfollowed'.tl);
+      update();
+      return;
+    }
+    final draft = SearchShortcut.author(
       sourceKey: source.key,
-      name: author,
+      tag: author,
       namespace: ns,
       avatar: comic.cover.isEmpty ? null : comic.cover,
     );
-    App.rootContext.showMessage(
-      message: followed
-          ? 'Artist followed'.tl
-          : 'Artist unfollowed'.tl,
-    );
+    final ctx = App.mainNavigatorKey?.currentContext;
+    if (ctx == null) return;
+    await showFavoriteAuthorDialog(context: ctx, draft: draft);
     update();
   }
 

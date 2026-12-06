@@ -5,13 +5,25 @@ import "package:venera/foundation/app.dart";
 import "package:venera/foundation/appdata.dart";
 import "package:venera/foundation/comic_source/comic_source.dart";
 import "package:venera/foundation/favorites.dart";
+import "package:venera/pages/search/search_shortcuts.dart";
 import "package:venera/pages/search_result_page.dart";
 import "package:venera/utils/translations.dart";
 
 class AggregatedSearchPage extends StatefulWidget {
-  const AggregatedSearchPage({super.key, required this.keyword});
+  const AggregatedSearchPage({
+    super.key,
+    required this.keyword,
+    this.authorNames,
+  });
 
   final String keyword;
+
+  /// When set, results are additionally checked against these author names
+  /// (display name + original tag) using the author tag / subtitle already
+  /// present in each result. Local string matching only, no extra requests.
+  /// Used by the artist-follow search so unrelated comics whose *title*
+  /// contains the keyword are dropped.
+  final List<String>? authorNames;
 
   @override
   State<AggregatedSearchPage> createState() => _AggregatedSearchPageState();
@@ -68,10 +80,15 @@ class _AggregatedSearchPageState extends State<AggregatedSearchPage> {
           key: ValueKey(_keyword),
           delegate: SliverChildBuilderDelegate((context, index) {
             final source = sources[index];
+            // Author filtering only applies to the initial artist search; once
+            // the user edits the query it becomes a plain keyword search.
+            final authorNames =
+                (_keyword == widget.keyword) ? widget.authorNames : null;
             return _SliverSearchResult(
-              key: ValueKey(source.key),
+              key: ValueKey('${source.key}\u0000${authorNames?.join('|') ?? ''}'),
               source: source,
               keyword: _keyword,
+              authorNames: authorNames,
             );
           }, childCount: sources.length),
         ),
@@ -84,12 +101,16 @@ class _SliverSearchResult extends StatefulWidget {
   const _SliverSearchResult({
     required this.source,
     required this.keyword,
+    this.authorNames,
     super.key,
   });
 
   final ComicSource source;
 
   final String keyword;
+
+  /// Optional author names (aliases) to verify each result against.
+  final List<String>? authorNames;
 
   @override
   State<_SliverSearchResult> createState() => _SliverSearchResultState();
@@ -109,6 +130,23 @@ class _SliverSearchResultState extends State<_SliverSearchResult>
 
   String? error;
 
+  /// Results dropped by the author filter (title-only keyword matches).
+  int filteredOut = 0;
+
+  List<Comic> _applyAuthorFilter(List<Comic> list) {
+    final names = widget.authorNames;
+    if (names == null || names.isEmpty) {
+      filteredOut = 0;
+      return list;
+    }
+    final kept = <Comic>[
+      for (final c in list)
+        if (comicMatchesAnyAuthor(c, names)) c,
+    ];
+    filteredOut = list.length - kept.length;
+    return kept;
+  }
+
   void load() async {
     final data = widget.source.searchPageData!;
     var options = (data.searchOptions ?? [])
@@ -119,7 +157,7 @@ class _SliverSearchResultState extends State<_SliverSearchResult>
       if (!mounted) return;
       if (!res.error) {
         setState(() {
-          comics = res.data;
+          comics = _applyAuthorFilter(res.data ?? const <Comic>[]);
           isLoading = false;
         });
       } else {
@@ -133,7 +171,7 @@ class _SliverSearchResultState extends State<_SliverSearchResult>
       if (!mounted) return;
       if (!res.error) {
         setState(() {
-          comics = res.data;
+          comics = _applyAuthorFilter(res.data ?? const <Comic>[]);
           isLoading = false;
         });
       } else {
@@ -202,6 +240,12 @@ class _SliverSearchResultState extends State<_SliverSearchResult>
           ListTile(
             mouseCursor: SystemMouseCursors.click,
             title: Text(widget.source.name),
+            subtitle: filteredOut > 0
+                ? Text(
+                    '@n hidden (not this author)'
+                        .tlParams({'n': filteredOut}),
+                  )
+                : null,
           ),
           if (isLoading)
             SizedBox(
