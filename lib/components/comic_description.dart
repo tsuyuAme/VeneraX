@@ -21,6 +21,8 @@ class ComicDescription extends StatelessWidget {
     this.onTapAuthor,
     this.onTapTag,
     this.onAuthorOrTagMenu,
+    this.onToggleFollowAuthor,
+    this.isAuthorFollowed,
     this.enableLongPressCopy = false,
   });
 
@@ -47,6 +49,13 @@ class ComicDescription extends StatelessWidget {
   /// Long-press / right-click for author or tag (favorite, copy, …).
   final void Function(String value, String? namespace, BuildContext ctx)?
       onAuthorOrTagMenu;
+
+  /// Tap on the heart next to an author chip: follow / unfollow the artist.
+  /// When null, no heart is rendered.
+  final void Function(String author, String? namespace)? onToggleFollowAuthor;
+
+  /// Whether the author is currently followed (drives the heart icon state).
+  final bool Function(String author, String? namespace)? isAuthorFollowed;
 
   /// Whether long-pressing an info/tag value copies it to the clipboard.
   /// Enabled on the comic detail page; disabled on list tiles so a long press
@@ -95,6 +104,29 @@ class ComicDescription extends StatelessWidget {
                 (item) => _InfoAction(
                   text: item.label,
                   onTap: () => onTapAuthor!(item.value, item.namespace),
+                  leading: onToggleFollowAuthor == null
+                      ? null
+                      : GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => onToggleFollowAuthor!(
+                            item.value,
+                            item.namespace,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 3),
+                            child: Icon(
+                              (isAuthorFollowed?.call(
+                                        item.value,
+                                        item.namespace,
+                                      ) ??
+                                      false)
+                                  ? Icons.favorite
+                                  : Icons.favorite_border,
+                              size: 13,
+                              color: Colors.pinkAccent,
+                            ),
+                          ),
+                        ),
                   onMenu: onAuthorOrTagMenu == null
                       ? null
                       : (ctx) => onAuthorOrTagMenu!(
@@ -509,13 +541,20 @@ class ComicDescription extends StatelessWidget {
                               onSecondaryTap: actions[i].onMenu == null
                                   ? null
                                   : () => actions[i].onMenu!(chipCtx),
-                              child: Text(
-                                actions[i].text,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: context.colorScheme.primary,
-                                ),
-                              ).paddingHorizontal(2),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (actions[i].leading != null)
+                                    actions[i].leading!,
+                                  Text(
+                                    actions[i].text,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: context.colorScheme.primary,
+                                    ),
+                                  ).paddingHorizontal(2),
+                                ],
+                              ),
                             );
                           },
                         ),
@@ -845,9 +884,11 @@ class _InfoAction {
     required this.text,
     required this.onTap,
     this.onMenu,
+    this.leading,
   });
 
   final String text;
   final VoidCallback onTap;
   final void Function(BuildContext ctx)? onMenu;
+  final Widget? leading;
 }

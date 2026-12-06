@@ -238,7 +238,14 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
     return;
   }
 
-  final selected = <String>{};
+  final selected = <String>{
+    // Preselect the saved artist-follow source set (defaults to the doujin
+    // sources that reliably expose the author in list results).
+    for (final s in candidates)
+      if (SearchShortcutManager.instance.artistFollowSourceKeys
+          .contains(s.key))
+        s.key,
+  };
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) {
@@ -280,6 +287,13 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
                           child: Text('Deselect All'.tl),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'This selection is saved as the default source set for '
+                              'artist following.'
+                          .tl,
+                      style: Theme.of(ctx).textTheme.bodySmall,
                     ),
                     const SizedBox(height: 8),
                     Wrap(
@@ -327,6 +341,9 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
     context.showMessage(message: 'Select at least one source'.tl);
     return;
   }
+
+  // Remember the selection as the artist-follow source set.
+  SearchShortcutManager.instance.setArtistFollowSourceKeys(selected.toList());
 
   final sources =
       candidates.where((s) => selected.contains(s.key)).toList(growable: false);

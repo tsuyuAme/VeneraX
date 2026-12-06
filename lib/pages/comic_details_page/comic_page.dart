@@ -1129,6 +1129,12 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
           onAuthorOrTagMenu: (value, namespace, ctx) {
             onLongPressTag(value, namespace ?? 'author', ctx);
           },
+          onToggleFollowAuthor: (author, namespace) {
+            toggleFollowAuthor(author, namespace);
+          },
+          isAuthorFollowed: (author, namespace) {
+            return isFollowingAuthor(author, namespace);
+          },
           enableLongPressCopy: true,
         ),
       ],

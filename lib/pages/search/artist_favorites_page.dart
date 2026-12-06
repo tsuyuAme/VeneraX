@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:venera/components/components.dart';
 import 'package:venera/foundation/app.dart';
+import 'package:venera/foundation/image_provider/cached_image.dart';
 import 'package:venera/pages/aggregated_search_page.dart';
 import 'package:venera/pages/search/search_shortcuts.dart';
 import 'package:venera/pages/search/artist_batch_search_page.dart';
@@ -54,6 +55,25 @@ class _ArtistFavoritesPageState extends State<ArtistFavoritesPage> {
     return entries
         .where((e) => e.key.toLowerCase().contains(q))
         .toList(growable: false);
+  }
+
+  /// Normalized name -> shortcut that carries an avatar (preferred) for that
+  /// name. Built once per build so the item builder stays O(1).
+  Map<String, SearchShortcut> _avatarIndex() {
+    final out = <String, SearchShortcut>{};
+    for (final s in SearchShortcutManager.instance.all) {
+      if (!s.isAuthor) continue;
+      for (final n in [s.value, if (s.rawValue != null) s.rawValue!]) {
+        final key = normalizeAuthorName(n);
+        if (key.isEmpty) continue;
+        final existing = out[key];
+        if (existing == null ||
+            (existing.avatar == null && s.avatar != null)) {
+          out[key] = s;
+        }
+      }
+    }
+    return out;
   }
 
   void _openSearch(String name) {
@@ -124,6 +144,7 @@ class _ArtistFavoritesPageState extends State<ArtistFavoritesPage> {
   @override
   Widget build(BuildContext context) {
     final list = _filtered;
+    final avatarIndex = _avatarIndex();
     return Scaffold(
       body: SmoothCustomScrollView(
         slivers: [
@@ -172,6 +193,10 @@ class _ArtistFavoritesPageState extends State<ArtistFavoritesPage> {
                   final name = entry.key;
                   final sources = entry.value.join(', ');
                   return ListTile(
+                    leading: _ArtistAvatar(
+                      name: name,
+                      shortcut: avatarIndex[normalizeAuthorName(name)],
+                    ),
                     title: Text(name),
                     subtitle: Text(sources),
                     trailing: Row(
@@ -202,6 +227,60 @@ class _ArtistFavoritesPageState extends State<ArtistFavoritesPage> {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Artist avatar: the representative cover recorded when following, falling
+/// back to the first letter of the name (old shortcuts have no avatar).
+class _ArtistAvatar extends StatelessWidget {
+  const _ArtistAvatar({required this.name, required this.shortcut});
+
+  final String name;
+  final SearchShortcut? shortcut;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = _letter(context);
+    final avatar = shortcut?.avatar;
+    if (avatar == null || avatar.isEmpty) return fallback;
+    return SizedBox(
+      width: 40,
+      height: 40,
+      child: ClipOval(
+        child: Image(
+          image: CachedImageProvider(
+            avatar,
+            sourceKey: shortcut!.sourceKey,
+          ),
+          width: 40,
+          height: 40,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => fallback,
+        ),
+      ),
+    );
+  }
+
+  Widget _letter(BuildContext context) {
+    final trimmed = name.trim();
+    final initial = trimmed.isEmpty ? '?' : trimmed.substring(0, 1).toUpperCase();
+    return Container(
+      width: 40,
+      height: 40,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: context.colorScheme.primaryContainer,
+        shape: BoxShape.circle,
+      ),
+      child: Text(
+        initial,
+        style: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w500,
+          color: context.colorScheme.onPrimaryContainer,
+        ),
       ),
     );
   }

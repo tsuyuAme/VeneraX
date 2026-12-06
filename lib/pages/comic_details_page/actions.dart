@@ -584,6 +584,33 @@ abstract mixin class _ComicPageActions {
   }
 
   
+  /// Whether this comic's author (any binding) is followed.
+  bool isFollowingAuthor(String author, String? namespace) {
+    return SearchShortcutManager.instance.isAuthorFollowed(author);
+  }
+
+  /// Follow / unfollow the artist from the author chip's heart.
+  /// The comic's own cover doubles as the artist avatar in the artist list.
+  void toggleFollowAuthor(String author, String? namespace) {
+    final source = comicSource;
+    if (source == null) return;
+    final ns = (namespace == null || namespace.trim().isEmpty)
+        ? 'author'
+        : namespace;
+    final followed = SearchShortcutManager.instance.toggleAuthor(
+      sourceKey: source.key,
+      name: author,
+      namespace: ns,
+      avatar: comic.cover.isEmpty ? null : comic.cover,
+    );
+    App.rootContext.showMessage(
+      message: followed
+          ? 'Artist followed'.tl
+          : 'Artist unfollowed'.tl,
+    );
+    update();
+  }
+
   void onLongPressTag(String tag, String namespace, BuildContext tagContext) {
     final renderBox = tagContext.findRenderObject() as RenderBox?;
     if (renderBox == null) return;
@@ -594,16 +621,19 @@ abstract mixin class _ComicPageActions {
     SearchShortcut? shortcut;
     if (source != null && canSearch) {
       final isAuthor = isAuthorNamespace(namespace);
-      final display = isAuthor
-          ? resolveAuthorFavoriteName(tag, namespace)
-          : tag;
-      shortcut = SearchShortcut(
-        kind: isAuthor ? SearchShortcutKind.author : SearchShortcutKind.tag,
-        sourceKey: source.key,
-        namespace: namespace,
-        value: display,
-        rawValue: display != tag ? tag : null,
-      );
+      shortcut = isAuthor
+          ? SearchShortcut.author(
+              sourceKey: source.key,
+              tag: tag,
+              namespace: namespace,
+              avatar: comic.cover.isEmpty ? null : comic.cover,
+            )
+          : SearchShortcut(
+              kind: SearchShortcutKind.tag,
+              sourceKey: source.key,
+              namespace: namespace,
+              value: tag,
+            );
     }
     showSearchShortcutMenu(
       context: tagContext,

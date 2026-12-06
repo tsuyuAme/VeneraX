@@ -13,6 +13,36 @@ import 'package:venera/utils/translations.dart';
 
 enum SearchShortcutKind { author, tag }
 
+/// Default sources for the artist-follow feature: doujin sources that expose
+/// the author of every list item (e-hentai tags, wnacg/jm/picacg subTitle).
+const List<String> kDefaultArtistFollowSourceKeys = [
+  'ehentai',
+  'wnacg',
+  'picacg',
+  'jm',
+];
+
+/// Normalize an author name for cross-source comparison: lower case, drop
+/// punctuation/whitespace, and fold full-width characters to ASCII.
+String normalizeAuthorName(String value) {
+  var s = value.trim().toLowerCase();
+  final buffer = StringBuffer();
+  for (final rune in s.runes) {
+    // Full-width ASCII (FF01-FF5E) -> ASCII
+    if (rune >= 0xFF01 && rune <= 0xFF5E) {
+      buffer.writeCharCode(rune - 0xFEE0);
+    } else if (rune == 0x3000) {
+      // ideographic space
+      continue;
+    } else {
+      buffer.writeCharCode(rune);
+    }
+  }
+  s = buffer.toString();
+  // Keep letters, digits and CJK; drop everything else (spaces, punctuation).
+  return s.replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+}
+
 class SearchShortcut {
   const SearchShortcut({
     required this.kind,
@@ -20,7 +50,27 @@ class SearchShortcut {
     required this.namespace,
     required this.value,
     this.rawValue,
+    this.avatar,
   });
+
+  /// Build an author shortcut from a comic's author tag, matching the display
+  /// name/raw name convention used by the detail page menu.
+  factory SearchShortcut.author({
+    required String sourceKey,
+    required String tag,
+    required String namespace,
+    String? avatar,
+  }) {
+    final display = resolveAuthorFavoriteName(tag, namespace);
+    return SearchShortcut(
+      kind: SearchShortcutKind.author,
+      sourceKey: sourceKey,
+      namespace: namespace,
+      value: display,
+      rawValue: display != tag ? tag : null,
+      avatar: avatar,
+    );
+  }
 
   final SearchShortcutKind kind;
   final String sourceKey;
@@ -29,8 +79,19 @@ class SearchShortcut {
   final String value;
   /// Original source tag (e.g. EH romanized artist) for tag-based search.
   final String? rawValue;
+  /// Optional avatar URL (a representative cover) shown in the artist list.
+  final String? avatar;
 
   bool get isAuthor => kind == SearchShortcutKind.author;
+
+  /// True when [name] matches this author shortcut in either display or raw
+  /// form (normalized, so casing/spacing/full-width differences are ignored).
+  bool matchesAuthorName(String name) {
+    final target = normalizeAuthorName(name);
+    if (target.isEmpty) return false;
+    return normalizeAuthorName(value) == target ||
+        (rawValue != null && normalizeAuthorName(rawValue!) == target);
+  }
 
   String get searchValue => (rawValue != null && rawValue!.isNotEmpty)
       ? rawValue!
@@ -46,6 +107,7 @@ class SearchShortcut {
       'namespace': namespace,
       'value': value,
       if (rawValue != null && rawValue!.isNotEmpty) 'rawValue': rawValue,
+      if (avatar != null && avatar!.isNotEmpty) 'avatar': avatar,
     };
   }
 
@@ -71,12 +133,16 @@ class SearchShortcut {
     };
     if (kind == null) return null;
     final raw = value['rawValue'];
+    final avatar = value['avatar'];
     return SearchShortcut(
       kind: kind,
       sourceKey: sourceKey.trim(),
       namespace: namespace.trim(),
       value: shortcutValue.trim(),
       rawValue: raw is String && raw.trim().isNotEmpty ? raw.trim() : null,
+      avatar: avatar is String && avatar.trim().isNotEmpty
+          ? avatar.trim()
+          : null,
     );
   }
 }
@@ -145,6 +211,96 @@ class SearchShortcutManager extends ChangeNotifier {
     return all.any((item) => item.identity == shortcut.identity);
   }
 
+  /// Sources used by the artist-follow feature (batch search + local filter).
+  /// Falls back to [kDefaultArtistFollowSourceKeys] when unset.
+  List<String> get artistFollowSourceKeys {
+    final raw = appdata.settings['artistFollowSources'];
+    if (raw is List) {
+      final keys = raw.whereType<String>().map((e) => e.trim()).toList();
+      if (keys.isNotEmpty) return keys;
+    }
+    return kDefaultArtistFollowSourceKeys;
+  }
+
+  void setArtistFollowSourceKeys(List<String> keys) {
+    appdata.settings['artistFollowSources'] = keys;
+    unawaited(appdata.saveData());
+    notifyListeners();
+  }
+
+  /// All followed author names (display + raw forms), de-duplicated.
+  List<String> get followedAuthorNames {
+    final out = <String>[];
+    final seen = <String>{};
+    for (final s in all) {
+      if (!s.isAuthor) continue;
+      for (final name in [s.value, if (s.rawValue != null) s.rawValue!]) {
+        final n = normalizeAuthorName(name);
+        if (n.isEmpty || !seen.add(n)) continue;
+        out.add(name);
+      }
+    }
+    return out;
+  }
+
+  /// Whether [name] is followed on any source (normalized cross-source match).
+  bool isAuthorFollowed(String name) {
+    if (normalizeAuthorName(name).isEmpty) return false;
+    return all.any((s) => s.isAuthor && s.matchesAuthorName(name));
+  }
+
+  /// Toggle the author follow for [name] bound to [sourceKey].
+  /// Following adds a binding for this source; unfollowing removes every
+  /// binding with a matching name so the artist disappears from the list.
+  /// Returns true when the author is followed afterwards.
+  bool toggleAuthor({
+    required String sourceKey,
+    required String name,
+    required String namespace,
+    String? avatar,
+  }) {
+    final target = normalizeAuthorName(name);
+    final followed = isAuthorFollowed(name);
+    if (followed) {
+      final items = all
+          .where((item) => !(item.isAuthor && item.matchesAuthorName(name)))
+          .map((item) => item.toJson())
+          .toList();
+      appdata.settings['searchShortcuts'] = items;
+      unawaited(appdata.saveData());
+      notifyListeners();
+      return false;
+    }
+    if (target.isEmpty) return false;
+    // Keep an existing avatar if this artist was followed before.
+    String? existingAvatar;
+    for (final s in all) {
+      if (s.isAuthor && s.matchesAuthorName(name) && s.avatar != null) {
+        existingAvatar = s.avatar;
+        break;
+      }
+    }
+    add(
+      SearchShortcut.author(
+        sourceKey: sourceKey,
+        tag: name,
+        namespace: namespace,
+        avatar: avatar ?? existingAvatar,
+      ),
+    );
+    return true;
+  }
+
+  /// Avatar URL for a followed author name, if any binding recorded one.
+  String? authorAvatar(String name) {
+    for (final s in all) {
+      if (s.isAuthor && s.matchesAuthorName(name) && s.avatar != null) {
+        return s.avatar;
+      }
+    }
+    return null;
+  }
+
   void add(SearchShortcut shortcut) {
     if (contains(shortcut)) return;
     final items = all.toList()..add(shortcut);
@@ -180,6 +336,7 @@ class SearchShortcutManager extends ChangeNotifier {
         value: n,
         rawValue: item.rawValue ??
             (item.value != n ? item.value : null),
+        avatar: item.avatar,
       ).toJson();
     }).toList();
     appdata.settings['searchShortcuts'] = items;
