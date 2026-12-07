@@ -43,32 +43,44 @@ String normalizeAuthorName(String value) {
   return s.replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
 }
 
-/// Author names carried by a list result: author-namespace tags (e-hentai) and
-/// the subtitle (wnacg / picacg / jm put the author there).
-List<String> comicAuthorNames(Comic comic) {
+/// Author names taken from explicit `artist:` / `author:` tags (e-hentai and
+/// similar). This is the only trustworthy signal — a source that emits these
+/// is authoritative about who made the work.
+List<String> comicAuthorTagNames(Comic comic) {
   final out = <String>[];
   for (final tag in comic.tags ?? const <String>[]) {
     final idx = tag.indexOf(':');
     if (idx <= 0) continue;
-    final namespace = tag.substring(0, idx);
-    if (!isAuthorNamespace(namespace)) continue;
+    if (!isAuthorNamespace(tag.substring(0, idx))) continue;
     final name = tag.substring(idx + 1).trim();
     if (name.isNotEmpty) out.add(name);
-  }
-  final subtitle = comic.subtitle?.trim() ?? '';
-  if (subtitle.isNotEmpty) {
-    // Multi-author separators used by these sources.
-    for (final part in subtitle.split(RegExp(r'[&/,、，]'))) {
-      final name = part.trim();
-      if (name.isNotEmpty) out.add(name);
-    }
   }
   return out;
 }
 
-/// Whether a list result was authored by one of [artists] (normalized
-/// comparison). Pass every known alias of the artist (display name + original
-/// tag) so sources returning either form still match.
+/// Leading bracketed credit in a title: `[作者] 作品名`, `[社团 (作者)] 作品名`.
+/// Only the *leading* bracket counts — a name appearing in the middle of a
+/// title is usually part of the work's name, not its author.
+List<String> comicLeadingBracketCredits(Comic comic) {
+  final out = <String>[];
+  for (final raw in [comic.title, comic.subtitle]) {
+    final text = raw?.trim() ?? '';
+    if (!text.startsWith('[')) continue;
+    final end = text.indexOf(']');
+    if (end <= 1) continue;
+    out.add(text.substring(1, end).trim());
+  }
+  return out;
+}
+
+/// Whether a list result was authored by one of [artists].
+///
+/// Deliberately strict, because a false positive pollutes the "followed
+/// artists" feed with unrelated works:
+///   1. an explicit author tag equals the name, or
+///   2. the subtitle is exactly the name (picacg / jm put a bare author there), or
+///   3. the *leading* `[credit]` of the title equals the name.
+/// A keyword merely appearing somewhere inside a title never matches.
 /// Pure string matching on already-fetched data — no extra requests.
 bool comicMatchesAnyAuthor(Comic comic, Iterable<String> artists) {
   final targets = <String>{};
@@ -77,8 +89,25 @@ bool comicMatchesAnyAuthor(Comic comic, Iterable<String> artists) {
     if (n.isNotEmpty) targets.add(n);
   }
   if (targets.isEmpty) return false;
-  for (final name in comicAuthorNames(comic)) {
-    if (targets.contains(normalizeAuthorName(name))) return true;
+
+  bool hit(String value) => targets.contains(normalizeAuthorName(value));
+
+  for (final name in comicAuthorTagNames(comic)) {
+    if (hit(name)) return true;
+  }
+  // Sources that reuse subtitle as a plain author field (or as "[author] title").
+  final subtitle = comic.subtitle?.trim() ?? '';
+  if (subtitle.isNotEmpty) {
+    for (final part in subtitle.split(RegExp(r'[&/,、，]'))) {
+      final name = part.trim();
+      if (name.isNotEmpty && hit(name)) return true;
+    }
+  }
+  for (final credit in comicLeadingBracketCredits(comic)) {
+    if (hit(credit)) return true;
+    // `[社团 (作者)]` — also compare the parenthesised inner name.
+    final inner = RegExp(r'\(([^)]+)\)').firstMatch(credit)?.group(1)?.trim();
+    if (inner != null && inner.isNotEmpty && hit(inner)) return true;
   }
   return false;
 }
@@ -435,13 +464,7 @@ void openSearchShortcut(BuildContext context, SearchShortcut shortcut) {
   // Aggregated / cross-source search: always the bare name, never "artist:xxx".
   // (EH's onClickTag builds "artist:name" which is only valid inside EH.)
   final keyword = shortcut.value.trim();
-  context.to(
-    () => AggregatedSearchPage(
-      keyword: keyword,
-      authorNames:
-          shortcut.isAuthor ? authorAliases(keyword, shortcut) : null,
-    ),
-  );
+  context.to(() => AggregatedSearchPage(keyword: keyword));
 }
 
 /// Open within the original source only (keeps EH `artist:` tag search).
@@ -454,14 +477,7 @@ void openSearchShortcutInSource(BuildContext context, SearchShortcut shortcut) {
     target.jump(context);
     return;
   }
-  context.to(
-    () => AggregatedSearchPage(
-      keyword: shortcut.value,
-      authorNames: shortcut.isAuthor
-          ? authorAliases(shortcut.value, shortcut)
-          : null,
-    ),
-  );
+  context.to(() => AggregatedSearchPage(keyword: shortcut.value));
 }
 
 
@@ -633,10 +649,7 @@ void showSearchShortcutMenu({
           text: 'Aggregated Search'.tl,
           onClick: () {
             context.to(
-              () => AggregatedSearchPage(
-                keyword: shortcut.value,
-                authorNames: authorAliases(shortcut.value, shortcut),
-              ),
+              () => AggregatedSearchPage(keyword: shortcut.value),
             );
           },
         ),

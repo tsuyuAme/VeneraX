@@ -5,60 +5,122 @@ import 'package:flutter/material.dart';
 import 'package:venera/components/components.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
-import 'package:venera/foundation/favorites.dart';
-import 'package:venera/foundation/comic_state_repository.dart';
 import 'package:venera/foundation/comic_source/comic_source.dart';
 import 'package:venera/foundation/res.dart';
 import 'package:venera/pages/search/search_shortcuts.dart';
 import 'package:venera/utils/translations.dart';
 
-const _kSearchTimeout = Duration(seconds: 20);
+/// Per-request timeout. 20s used to let one stuck source stall a whole batch.
+const _kSearchTimeout = Duration(seconds: 10);
 
-/// Search favorited authors and merge results into one list sorted by time.
+/// Give up after this many consecutive failures (logged-out source, no
+/// network) instead of grinding through every remaining artist.
+const _kMaxConsecutiveFailures = 3;
+
+/// Hard ceiling on collected works, so a 30-day window over 50 artists can't
+/// build a list big enough to hurt.
+const _kMaxResults = 800;
+
+/// Search favourited authors on ONE source, keep only recent works, and show
+/// everything as a single time-ordered feed.
+///
+/// All artists are searched sequentially (one request at a time, with a short
+/// gap) because the feed has to be globally sorted by date — you can't sort
+/// until the last artist is done. Sequential awaits keep the UI isolate free,
+/// which is what the 10s "window stopped responding" watchdog actually cares
+/// about; the old version fired everything at once and waited on a JS pool that
+/// had collapsed to a single engine.
 class ArtistBatchSearchPage extends StatefulWidget {
   const ArtistBatchSearchPage({
     super.key,
     required this.artists,
-    required this.sources,
+    required this.source,
+    this.rangeDays = 7,
+    this.showUndated = false,
   });
 
   final List<String> artists;
-  final List<ComicSource> sources;
+  final ComicSource source;
+
+  /// Only works dated within this many days are kept. 0 means no limit.
+  final int rangeDays;
+
+  /// Whether works the source gave no upload date for are kept. They can't be
+  /// proven recent, so they sort to the very end; off by default.
+  final bool showUndated;
 
   @override
   State<ArtistBatchSearchPage> createState() => _ArtistBatchSearchPageState();
 }
 
 class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
-  /// Sources that returned zero comics or failed/timed out (for page 1 banner).
-  final List<String> _emptyOrFailed = [];
-  bool _bannerShown = false;
+  int _done = 0;
+  int _found = 0;
+  int _hidden = 0;
+  int _undated = 0;
+  int _consecutiveFailures = 0;
 
-  DateTime? _comicDate(Comic c) {
-    // Prefer structured fields, then description fragments.
-    final candidates = <String?>[
-      c is FavoriteItemWithUpdateInfo ? c.updateTime : null,
-      // Comic has no updateTime on base interface always - try description
-      ...c.description.split(RegExp(r'[|/\n]')).map((e) => e.trim()),
-    ];
-    DateTime? best;
-    for (final raw in candidates) {
-      if (raw == null || raw.isEmpty) continue;
-      final m = RegExp(r'^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})').firstMatch(raw);
-      if (m == null) continue;
-      final y = int.tryParse(m.group(1)!);
-      final mo = int.tryParse(m.group(2)!);
-      final d = int.tryParse(m.group(3)!);
-      if (y == null || mo == null || d == null) continue;
-      try {
-        final dt = DateTime(y, mo, d);
-        if (best == null || dt.isAfter(best)) best = dt;
-      } catch (_) {}
-    }
-    return best;
+  /// Comics already collected, so a work appearing under two artists' results
+  /// is only listed once.
+  final Set<String> _seen = <String>{};
+
+  late final Map<String, List<String>> _aliases;
+
+  bool _disposed = false;
+  bool _finished = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _aliases = {
+      for (final artist in widget.artists) artist: _aliasesFor(artist),
+    };
   }
 
-  /// All known names for an artist (display name + original tag).
+  @override
+  void dispose() {
+    // Lets an in-flight scan stop instead of walking the remaining artists.
+    _disposed = true;
+    super.dispose();
+  }
+
+  DateTime? _parseDate(String raw) {
+    final m = RegExp(r'^(\d{4})[-/.年](\d{1,2})(?:[-/.月](\d{1,2}))?')
+        .firstMatch(raw.trim());
+    if (m == null) return null;
+    final y = int.tryParse(m.group(1)!);
+    final mo = int.tryParse(m.group(2)!);
+    final d = int.tryParse(m.group(3) ?? '1');
+    if (y == null || mo == null || d == null) return null;
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    return DateTime(y, mo, d);
+  }
+
+  /// Date a list result was uploaded.
+  ///
+  /// These sources emit a structured `time:YYYY-M-D` tag (e-hentai, wnacg,
+  /// picacg and jm all do), which is far more reliable than scraping the
+  /// human-readable description line.
+  DateTime? _comicDate(Comic c) {
+    for (final tag in c.tags ?? const <String>[]) {
+      final idx = tag.indexOf(':');
+      if (idx <= 0) continue;
+      final ns = tag.substring(0, idx).trim().toLowerCase();
+      if (ns != 'time' && ns != 'date' && ns != 'update' && ns != 'upload') {
+        continue;
+      }
+      final d = _parseDate(tag.substring(idx + 1));
+      if (d != null) return d;
+    }
+    // Fallback for sources that only put the date in the description.
+    for (final part in c.description.split(RegExp(r'[|/\n]'))) {
+      final d = _parseDate(part);
+      if (d != null) return d;
+    }
+    return null;
+  }
+
+  /// Every name this artist is known by (display name + original tag).
   List<String> _aliasesFor(String artist) {
     for (final s in SearchShortcutManager.instance.all) {
       if (s.isAuthor && s.matchesAuthorName(artist)) {
@@ -68,22 +130,17 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
     return authorAliases(artist);
   }
 
-  Future<Res<List<Comic>>?> _searchOne(
-    ComicSource source,
-    String artist,
-    int page,
-  ) async {
-    final data = source.searchPageData;
+  Future<Res<List<Comic>>?> _searchOne(String artist) async {
+    final data = widget.source.searchPageData;
     if (data == null) return null;
     final options =
         (data.searchOptions ?? []).map((e) => e.defaultValue).toList();
     try {
       final future = () async {
         if (data.loadPage != null) {
-          return await data.loadPage!(artist, page, options);
+          return await data.loadPage!(artist, 1, options);
         }
         if (data.loadNext != null) {
-          if (page != 1) return const Res(<Comic>[]);
           return await data.loadNext!(artist, null, options);
         }
         return const Res(<Comic>[]);
@@ -96,80 +153,95 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
     }
   }
 
-  Future<Res<List<Comic>>> _loadPage(int page) async {
-    if (widget.artists.isEmpty) return const Res([]);
-    if (widget.sources.isEmpty) {
-      return Res.error('No Search Sources'.tl);
+  /// Everything lands on page 1: the feed is sorted globally, so a partial page
+  /// would be sorted wrong.
+  Future<Res<List<Comic>>> _loadChunk(int page) async {
+    if (page > 1) return const Res(<Comic>[]);
+
+    // A retry after an error starts the scan over.
+    if (_finished) {
+      _finished = false;
+      _done = 0;
+      _found = 0;
+      _hidden = 0;
+      _undated = 0;
+      _consecutiveFailures = 0;
+      _seen.clear();
     }
 
-    final seen = <String>{};
-    final out = <Comic>[];
-    // Per-source: any success with comics / empty / error
-    final sourceHadComics = {for (final s in widget.sources) s.key: false};
-    final sourceFailed = <String, String>{};
+    final cutoff = widget.rangeDays > 0
+        ? DateTime.now().subtract(Duration(days: widget.rangeDays))
+        : null;
 
-    // DOM parsing for every task runs on the UI isolate (js_engine's
-    // handleHtmlCallback -> package:html), and each task issues dozens of
-    // DOM round trips. A long unbroken chain starves the 1s heartbeat that the
-    // native watchdog requires, so the app is killed after 10s. Keep
-    // concurrency low and yield between tasks so the heartbeat can fire.
-    const concurrency = 2;
-    var index = 0;
-    final tasks = <({ComicSource source, String artist})>[
-      for (final artist in widget.artists)
-        for (final source in widget.sources) (source: source, artist: artist),
-    ];
+    final dated = <({Comic comic, DateTime? date})>[];
+    String? lastError;
 
-    // All known names per artist (display + original tag) for local filtering.
-    final aliases = <String, List<String>>{
-      for (final artist in widget.artists) artist: _aliasesFor(artist),
-    };
+    for (final artist in widget.artists) {
+      if (_disposed) return const Res(<Comic>[]);
+      if (dated.length >= _kMaxResults) break;
 
-    Future<void> worker() async {
-      while (true) {
-        final i = index++;
-        if (i >= tasks.length) return;
-        final t = tasks[i];
-        final res = await _searchOne(t.source, t.artist, page);
-        if (res == null) continue;
-        if (res.error) {
-          sourceFailed.putIfAbsent(
-            t.source.key,
-            () => res.errorMessage ?? 'error',
-          );
-          continue;
+      final res = await _searchOne(artist);
+      if (_disposed) return const Res(<Comic>[]);
+
+      if (res != null && res.error) {
+        lastError = res.errorMessage ?? 'error';
+        _consecutiveFailures++;
+        if (_consecutiveFailures >= _kMaxConsecutiveFailures) {
+          _finished = true;
+          if (mounted) setState(() {});
+          return Res.error(lastError);
         }
-        // Verify the author locally on already-fetched results (no extra
-        // requests) so comics whose title merely contains the keyword are
-        // dropped.
-        final names = aliases[t.artist] ?? [t.artist];
-        final list = <Comic>[
-          for (final c in res.data ?? const <Comic>[])
-            if (comicMatchesAnyAuthor(c, names)) c,
-        ];
-        if (list.isNotEmpty) {
-          sourceHadComics[t.source.key] = true;
-        }
-        for (final c in list) {
+      } else if (res != null) {
+        _consecutiveFailures = 0;
+        final aliases = _aliases[artist] ?? [artist];
+        for (final c in res.data) {
+          // Strict author check: a keyword inside a title must not pull in
+          // someone else's work.
+          if (!comicMatchesAnyAuthor(c, aliases)) {
+            _hidden++;
+            continue;
+          }
+          final d = _comicDate(c);
+          if (d == null) {
+            // No upload date: it can't be proven recent. Always counted (the
+            // header reports it); only dropped when a window is set and the
+            // user did not opt into undated works. Kept ones sort last.
+            _undated++;
+            if (cutoff != null && !widget.showUndated) continue;
+          } else if (cutoff != null && d.isBefore(cutoff)) {
+            continue;
+          }
           final key = '${c.sourceKey}\u0000${c.id}';
-          if (seen.add(key)) out.add(c);
-        }
-        // Give the UI isolate a breather so timers (heartbeat) and frames can
-        // run between two DOM-heavy tasks.
-        await Future.delayed(const Duration(milliseconds: 25));
-        if (i % 5 == 4) {
-          await Future.delayed(const Duration(milliseconds: 120));
+          if (!_seen.add(key)) continue;
+          dated.add((comic: c, date: d));
+          if (dated.length >= _kMaxResults) break;
         }
       }
+
+      _done++;
+      // Keeps the progress bar moving; a 20-artist scan otherwise looks hung.
+      if (mounted) setState(() {});
+      await Future.delayed(const Duration(milliseconds: 60));
     }
 
-    await Future.wait(List.generate(concurrency, (_) => worker()));
+    _finished = true;
 
-    // Sort newest first (sources that omit dates sink to the bottom).
-    // Dates are extracted once per comic instead of once per comparison.
-    final dated = <({Comic comic, DateTime? date})>[
-      for (final c in out) (comic: c, date: _comicDate(c)),
-    ];
+    if (dated.isEmpty) {
+      if (mounted) setState(() {});
+      if (cutoff != null &&
+          !widget.showUndated &&
+          _undated > 0 &&
+          lastError == null) {
+        return Res.error(
+          'The source returned no upload dates, so nothing could be filtered '
+                  'by recency.'
+              .tl,
+        );
+      }
+      return Res.error(lastError ?? 'No recent works'.tl);
+    }
+
+    // Newest first, undated last.
     dated.sort((a, b) {
       final da = a.date;
       final db = b.date;
@@ -178,41 +250,56 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
       if (db == null) return -1;
       return db.compareTo(da);
     });
-    out
-      ..clear()
-      ..addAll(dated.map((e) => e.comic));
 
-    if (page == 1) {
-      _emptyOrFailed
-        ..clear()
-        ..addAll([
-          for (final s in widget.sources)
-            if (sourceHadComics[s.key] != true)
-              sourceFailed.containsKey(s.key)
-                  ? '${s.name} (${'failed or timeout'.tl})'
-                  : '${s.name} (${'no results'.tl})',
-        ]);
-    }
+    _found = dated.length;
+    if (mounted) setState(() {});
+    // subData pins maxPage to 1: there is no page 2.
+    return Res([for (final e in dated) e.comic], subData: 1);
+  }
 
-    if (out.isEmpty && sourceFailed.isNotEmpty && sourceHadComics.values.every((v) => !v)) {
-      return Res.error(
-        sourceFailed.entries.map((e) {
-          final name =
-              ComicSource.find(e.key)?.name ?? e.key;
-          return '$name: ${e.value}';
-        }).join('\n'),
-      );
-    }
-    return Res(out);
+  String get _rangeLabel {
+    final days = widget.rangeDays;
+    if (days <= 0) return 'All time'.tl;
+    return '@n days'.tlParams({'n': '$days'});
+  }
+
+  Widget _buildProgress() {
+    final total = widget.artists.length;
+    final double? ratio = total == 0
+        ? null
+        : (_done / total).clamp(0.0, 1.0).toDouble();
+    final detail = <String>[
+      '$_done/$total ${'authors'.tl}',
+      if (_found > 0) '$_found ${'works'.tl}',
+      if (_hidden > 0) '$_hidden ${'filtered out'.tl}',
+      if (_undated > 0) '$_undated ${'no date'.tl}',
+    ].join(' · ');
+
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _finished ? 'Done'.tl : 'Searching…'.tl,
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 4),
+            Text(detail, style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(value: _finished ? 1 : ratio),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final subtitle = '@n authors · @s sources'
-        .tl
-        .replaceAll('@n', '${widget.artists.length}')
-        .replaceAll('@s', '${widget.sources.length}');
-
     return Scaffold(
       appBar: Appbar(
         title: Column(
@@ -220,29 +307,16 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text('Search all authors'.tl),
-            Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+            Text(
+              '${widget.source.name} · $_rangeLabel',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ],
         ),
       ),
       body: ComicList(
-        loadPage: (page) async {
-          final res = await _loadPage(page);
-          if (page == 1 &&
-              mounted &&
-              !_bannerShown &&
-              _emptyOrFailed.isNotEmpty) {
-            _bannerShown = true;
-            // Defer message to next frame so list can paint first.
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-              context.showMessage(
-                message:
-                    '${'No results or failed'.tl}: ${_emptyOrFailed.join(', ')}',
-              );
-            });
-          }
-          return res;
-        },
+        loadPage: _loadChunk,
+        leadingSliver: _buildProgress(),
         scrollbarTopPadding: context.padding.top + 56,
       ),
     );
@@ -259,7 +333,13 @@ List<ComicSource> _searchableSources() {
   return filtered.isEmpty ? all : filtered;
 }
 
-/// Chip-style source picker (none selected by default), then batch search.
+const _kRangeOptions = <int>[3, 7, 14, 30, 0];
+
+/// Pick ONE source and a recency window, then search every followed author.
+///
+/// Single source on purpose: the cross-source version multiplied the request
+/// count by the number of sources while the sources mostly overlap anyway.
+/// Same model as JHenTai's artist feed.
 Future<void> openArtistBatchSearch(BuildContext context) async {
   final names = <String>{};
   for (final s in SearchShortcutManager.instance.all) {
@@ -276,21 +356,30 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
     return;
   }
 
-  final selected = <String>{
-    // Preselect the saved artist-follow source set (defaults to the doujin
-    // sources that reliably expose the author in list results).
-    for (final s in candidates)
-      if (SearchShortcutManager.instance.artistFollowSourceKeys
-          .contains(s.key))
-        s.key,
-  };
+  final savedSources = SearchShortcutManager.instance.artistFollowSourceKeys;
+  var selected = candidates
+      .firstWhere(
+        (s) => savedSources.contains(s.key),
+        orElse: () => candidates.first,
+      )
+      .key;
+
+  final savedRange = appdata.settings['artistFollowRangeDays'];
+  var rangeDays = 7;
+  if (savedRange is int && _kRangeOptions.contains(savedRange)) {
+    rangeDays = savedRange;
+  }
+
+  final savedUndated = appdata.settings['artistFollowShowUndated'];
+  var showUndated = savedUndated is bool && savedUndated;
+
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) {
       return StatefulBuilder(
-        builder: (ctx, setState) {
+        builder: (ctx, setLocalState) {
           return ContentDialog(
-            title: 'Select sources'.tl,
+            title: 'Search all authors'.tl,
             content: ConstrainedBox(
               constraints: BoxConstraints(
                 maxWidth: 520,
@@ -301,58 +390,82 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Text(
-                          'Select sources'.tl,
-                          style: Theme.of(ctx).textTheme.titleSmall,
-                        ),
-                        const Spacer(),
-                        TextButton(
-                          onPressed: () {
-                            setState(() {
-                              selected
-                                ..clear()
-                                ..addAll(candidates.map((e) => e.key));
-                            });
-                          },
-                          child: Text('Select All'.tl),
-                        ),
-                        TextButton(
-                          onPressed: () {
-                            setState(() => selected.clear());
-                          },
-                          child: Text('Deselect All'.tl),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'This selection is saved as the default source set for '
-                              'artist following.'
-                          .tl,
-                      style: Theme.of(ctx).textTheme.bodySmall,
-                    ),
+                    Text('Source'.tl, style: Theme.of(ctx).textTheme.titleSmall),
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
                       children: [
                         for (final s in candidates)
-                          FilterChip(
+                          ChoiceChip(
                             label: Text(s.name),
-                            selected: selected.contains(s.key),
+                            selected: selected == s.key,
                             onSelected: (v) {
-                              setState(() {
-                                if (v) {
-                                  selected.add(s.key);
-                                } else {
-                                  selected.remove(s.key);
-                                }
-                              });
+                              if (!v) return;
+                              setLocalState(() => selected = s.key);
                             },
                           ),
                       ],
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Uploaded within'.tl,
+                      style: Theme.of(ctx).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final days in _kRangeOptions)
+                          ChoiceChip(
+                            label: Text(
+                              days == 0
+                                  ? 'All time'.tl
+                                  : '@n days'.tlParams({'n': '$days'}),
+                            ),
+                            selected: rangeDays == days,
+                            onSelected: (v) {
+                              if (!v) return;
+                              setLocalState(() => rangeDays = days);
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      value: showUndated,
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      // Pointless while "All time" is selected — everything is
+                      // kept anyway.
+                      onChanged: rangeDays == 0
+                          ? null
+                          : (v) => setLocalState(
+                                () => showUndated = v ?? false,
+                              ),
+                      title: Text(
+                        'Show works without a date'.tl,
+                        style: Theme.of(ctx).textTheme.bodyMedium,
+                      ),
+                      subtitle: Text(
+                        rangeDays == 0
+                            ? 'Everything is kept when no time limit is set.'
+                                      .tl
+                            : 'Listed after the dated ones; they may be older '
+                                      'than the selected range.'
+                                  .tl,
+                        style: Theme.of(ctx).textTheme.bodySmall,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'All @n authors are searched one by one on the selected '
+                              'source, then merged into one list sorted by '
+                              'upload date.'
+                          .tlParams({'n': '${names.length}'}),
+                      style: Theme.of(ctx).textTheme.bodySmall,
                     ),
                   ],
                 ),
@@ -375,20 +488,20 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
   );
 
   if (ok != true || !context.mounted) return;
-  if (selected.isEmpty) {
-    context.showMessage(message: 'Select at least one source'.tl);
-    return;
-  }
 
-  // Remember the selection as the artist-follow source set.
-  SearchShortcutManager.instance.setArtistFollowSourceKeys(selected.toList());
+  final source = candidates.firstWhere((s) => s.key == selected);
+  // Remember both choices as the defaults for next time.
+  SearchShortcutManager.instance.setArtistFollowSourceKeys([source.key]);
+  appdata.settings['artistFollowRangeDays'] = rangeDays;
+  appdata.settings['artistFollowShowUndated'] = showUndated;
+  unawaited(appdata.saveData());
 
-  final sources =
-      candidates.where((s) => selected.contains(s.key)).toList(growable: false);
   context.to(
     () => ArtistBatchSearchPage(
       artists: names.toList(),
-      sources: sources,
+      source: source,
+      rangeDays: rangeDays,
+      showUndated: showUndated,
     ),
   );
 }

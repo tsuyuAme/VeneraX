@@ -7,7 +7,12 @@ import 'package:venera/foundation/log.dart';
 class JSPool {
   static final int _maxInstances = 4;
   final List<IsolateJsEngine> _instances = [];
-  bool _isInitializing = false;
+
+  /// Shared init future. Previously a bool flag made every concurrent caller
+  /// return immediately while the first one was still loading init.js, so they
+  /// went on to index an empty/partial [_instances] list — which silently
+  /// collapsed the pool to a single engine (all searches then serialised on it).
+  Future<void>? _initFuture;
 
   static final JSPool _singleton = JSPool._internal();
   factory JSPool() {
@@ -15,19 +20,23 @@ class JSPool {
   }
   JSPool._internal();
 
-  Future<void> init() async {
-    if (_isInitializing) return;
-    _isInitializing = true;
+  Future<void> init() {
+    return _initFuture ??= _doInit();
+  }
+
+  Future<void> _doInit() async {
     var jsInitBuffer = await rootBundle.load("assets/init.js");
     var jsInit = jsInitBuffer.buffer.asUint8List();
     for (int i = 0; i < _maxInstances; i++) {
       _instances.add(IsolateJsEngine(jsInit));
     }
-    _isInitializing = false;
   }
 
   Future<dynamic> execute(String jsFunction, List<dynamic> args) async {
     await init();
+    if (_instances.isEmpty) {
+      throw Exception("JSPool has no engine instances.");
+    }
     var selectedInstance = _instances[0];
     for (var instance in _instances) {
       if (instance.pendingTasks < selectedInstance.pendingTasks) {
@@ -125,7 +134,17 @@ class IsolateJsEngine {
     if (_isClosed) {
       throw Exception("IsolateJsEngine is closed.");
     }
+    // Bounded wait: an isolate that never reports ready used to spin here
+    // forever, and every abandoned task left another 10ms wake-up loop running
+    // on the UI isolate until the watchdog killed the app.
+    final deadline = DateTime.now().add(const Duration(seconds: 20));
     while (_sendPort == null) {
+      if (_isClosed) {
+        throw Exception("IsolateJsEngine is closed.");
+      }
+      if (DateTime.now().isAfter(deadline)) {
+        throw Exception("JS isolate did not become ready in time.");
+      }
       await Future.delayed(const Duration(milliseconds: 10));
     }
     final completer = Completer<dynamic>();

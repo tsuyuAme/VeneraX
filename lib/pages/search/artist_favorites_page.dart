@@ -76,15 +76,8 @@ class _ArtistFavoritesPageState extends State<ArtistFavoritesPage> {
     return out;
   }
 
-  void _openSearch(String name, SearchShortcut? shortcut) {
-    // Filter results by the author tag (display name + original tag) so comics
-    // whose *title* merely contains the keyword don't pollute the artist list.
-    context.to(
-      () => AggregatedSearchPage(
-        keyword: name,
-        authorNames: authorAliases(name, shortcut),
-      ),
-    );
+  void _openSearch(String name) {
+    context.to(() => AggregatedSearchPage(keyword: name));
   }
 
   void _copy(String name) {
@@ -234,7 +227,7 @@ class _ArtistFavoritesPageState extends State<ArtistFavoritesPage> {
                         ),
                       ],
                     ),
-                    onTap: () => _openSearch(name, shortcut),
+                    onTap: () => _openSearch(name),
                     onLongPress: () => _edit(name),
                   );
                 },
