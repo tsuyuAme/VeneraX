@@ -6,6 +6,7 @@ import 'package:venera/components/components.dart';
 import 'package:venera/foundation/app.dart';
 import 'package:venera/foundation/appdata.dart';
 import 'package:venera/foundation/comic_source/comic_source.dart';
+import 'package:venera/foundation/log.dart';
 import 'package:venera/foundation/res.dart';
 import 'package:venera/pages/search/search_shortcuts.dart';
 import 'package:venera/utils/translations.dart';
@@ -173,6 +174,12 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
         ? DateTime.now().subtract(Duration(days: widget.rangeDays))
         : null;
 
+    Log.info(
+      'ArtistBatch',
+      'scan start: ${widget.artists.length} artists, source=${widget.source.key}, '
+              'range=${widget.rangeDays}, showUndated=${widget.showUndated}',
+    );
+
     final dated = <({Comic comic, DateTime? date})>[];
     String? lastError;
 
@@ -180,7 +187,13 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
       if (_disposed) return const Res(<Comic>[]);
       if (dated.length >= _kMaxResults) break;
 
+      Log.info('ArtistBatch', 'query $artist');
       final res = await _searchOne(artist);
+      Log.info(
+        'ArtistBatch',
+        'query done: $artist error=${res?.errorMessage ?? 'none'} '
+                'count=${res?.dataOrNull?.length ?? 0}',
+      );
       if (_disposed) return const Res(<Comic>[]);
 
       if (res != null && res.error) {
@@ -252,6 +265,10 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
     });
 
     _found = dated.length;
+    Log.info(
+      'ArtistBatch',
+      'scan done: kept=$_found hidden=$_hidden undated=$_undated',
+    );
     if (mounted) setState(() {});
     // subData pins maxPage to 1: there is no page 2.
     return Res([for (final e in dated) e.comic], subData: 1);
@@ -261,6 +278,21 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
     final days = widget.rangeDays;
     if (days <= 0) return 'All time'.tl;
     return '@n days'.tlParams({'n': '$days'});
+  }
+
+  /// The progress sliver is not rendered while ComicList shows its first-page
+  /// spinner, so mirror the same counters into the app bar - that is the only
+  /// place the user can see whether the scan is actually advancing.
+  String get _statusLine {
+    final parts = <String>[
+      widget.source.name,
+      _rangeLabel,
+      '${_done}/${widget.artists.length} ${'authors'.tl}',
+      if (_found > 0) '$_found ${'works'.tl}',
+      if (_hidden > 0) '$_hidden ${'filtered out'.tl}',
+      if (_undated > 0) '$_undated ${'no date'.tl}',
+    ];
+    return parts.join(' · ');
   }
 
   Widget _buildProgress() {
@@ -308,7 +340,7 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
           children: [
             Text('Search all authors'.tl),
             Text(
-              '${widget.source.name} · $_rangeLabel',
+              _statusLine,
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
