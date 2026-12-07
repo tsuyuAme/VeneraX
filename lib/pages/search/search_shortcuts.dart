@@ -40,8 +40,14 @@ String normalizeAuthorName(String value) {
   }
   s = buffer.toString();
   // Keep letters, digits and CJK; drop everything else (spaces, punctuation).
-  return s.replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+  // Compiled once: a RegExp literal builds a new instance on every evaluation,
+  // and this runs per tag of every list result — compiling the unicode pattern
+  // thousands of times per page was a large share of the "UI froze" CPU storm.
+  return s.replaceAll(_kStripNameRE, '');
 }
+
+final RegExp _kStripNameRE = RegExp(r'[^\p{L}\p{N}]', unicode: true);
+final RegExp _kAuthorSeparatorsRE = RegExp(r'[&/,、，]');
 
 /// Author names taken from explicit `artist:` / `author:` tags (e-hentai and
 /// similar). This is the only trustworthy signal — a source that emits these
@@ -98,7 +104,7 @@ bool comicMatchesAnyAuthor(Comic comic, Iterable<String> artists) {
   // Sources that reuse subtitle as a plain author field (or as "[author] title").
   final subtitle = comic.subtitle?.trim() ?? '';
   if (subtitle.isNotEmpty) {
-    for (final part in subtitle.split(RegExp(r'[&/,、，]'))) {
+    for (final part in subtitle.split(_kAuthorSeparatorsRE)) {
       final name = part.trim();
       if (name.isNotEmpty && hit(name)) return true;
     }
@@ -106,11 +112,13 @@ bool comicMatchesAnyAuthor(Comic comic, Iterable<String> artists) {
   for (final credit in comicLeadingBracketCredits(comic)) {
     if (hit(credit)) return true;
     // `[社团 (作者)]` — also compare the parenthesised inner name.
-    final inner = RegExp(r'\(([^)]+)\)').firstMatch(credit)?.group(1)?.trim();
+    final inner = _kInnerParenRE.firstMatch(credit)?.group(1)?.trim();
     if (inner != null && inner.isNotEmpty && hit(inner)) return true;
   }
   return false;
 }
+
+final RegExp _kInnerParenRE = RegExp(r'\(([^)]+)\)');
 
 /// All names a followed artist may appear as on a source: display name plus
 /// the original tag.

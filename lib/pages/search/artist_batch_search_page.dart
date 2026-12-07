@@ -84,9 +84,15 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
     super.dispose();
   }
 
+  // Compiled once: a RegExp literal builds a new instance per evaluation, and
+  // these run for every result of every artist.
+  static final RegExp _kDateRE = RegExp(
+    r'^(\d{4})[-/.年](\d{1,2})(?:[-/.月](\d{1,2}))?',
+  );
+  static final RegExp _kDescriptionSplitRE = RegExp(r'[|/\n]');
+
   DateTime? _parseDate(String raw) {
-    final m = RegExp(r'^(\d{4})[-/.年](\d{1,2})(?:[-/.月](\d{1,2}))?')
-        .firstMatch(raw.trim());
+    final m = _kDateRE.firstMatch(raw.trim());
     if (m == null) return null;
     final y = int.tryParse(m.group(1)!);
     final mo = int.tryParse(m.group(2)!);
@@ -113,7 +119,7 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
       if (d != null) return d;
     }
     // Fallback for sources that only put the date in the description.
-    for (final part in c.description.split(RegExp(r'[|/\n]'))) {
+    for (final part in c.description.split(_kDescriptionSplitRE)) {
       final d = _parseDate(part);
       if (d != null) return d;
     }
@@ -194,6 +200,7 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
       } else if (res != null) {
         _consecutiveFailures = 0;
         final aliases = _aliases[artist] ?? [artist];
+        var processed = 0;
         for (final c in res.data) {
           // Strict author check: a keyword inside a title must not pull in
           // someone else's work.
@@ -215,6 +222,13 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
           if (!_seen.add(key)) continue;
           dated.add((comic: c, date: d));
           if (dated.length >= _kMaxResults) break;
+          // A page of results resumes on the UI isolate alongside whatever the
+          // home screen's cover refreshes are doing. Hand the isolate back
+          // every few items so the heartbeat timer and frames can run.
+          if (++processed % 8 == 0) {
+            await Future.delayed(Duration.zero);
+            if (_disposed) return const Res(<Comic>[]);
+          }
         }
       }
 
