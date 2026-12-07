@@ -120,7 +120,13 @@ class SliverGridDelegateWithComics extends SliverGridDelegate {
     double scale,
   ) {
     const minCrossAxisExtent = 360;
-    final itemHeight = 168 * scale;
+    // 168 used to be enough when a tile title was always one line. Titles now
+    // wrap to two, and ComicDescription budgets its rows from the measured
+    // title height plus the meta footer — at 168 the three info rows (author /
+    // source / tags) no longer fit and the tags row was the one dropped. The
+    // extra 20px buys that row back with a little headroom for CJK line
+    // heights and text scaling.
+    final itemHeight = 188 * scale;
     final width = constraints.crossAxisExtent;
     var crossItems = width ~/ minCrossAxisExtent;
     crossItems = math.max(1, crossItems);

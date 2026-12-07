@@ -141,11 +141,7 @@ class ComicDescription extends StatelessWidget {
         )
       else if (authors != null)
         _infoRow(context, "Authors".tl, authors, Colors.lightBlue),
-      // Tags before Source: a tile only has room for a couple of rows, and the
-      // source name is the same on every item of a list while the tags are the
-      // only thing that differs. Keeping Source first meant the tags row was
-      // the one dropped on grid tiles (it is still shown when there are no
-      // tags, since it then becomes the last remaining row).
+      if (source != null) _infoRow(context, "Source".tl, source, Colors.cyan),
       if (tagItems.isNotEmpty && isDetail)
         _actionRow(
           context,
@@ -169,7 +165,6 @@ class ComicDescription extends StatelessWidget {
         )
       else if (tagText != null)
         _tagsTextRow(context, tagText),
-      if (source != null) _infoRow(context, "Source".tl, source, Colors.cyan),
       // Detail: same labeled row style as Author / Source.
       if (update != null && isDetail)
         _infoRow(context, "Update Time".tl, update, Colors.teal),
