@@ -21,6 +21,21 @@ const _kMaxConsecutiveFailures = 3;
 /// build a list big enough to hurt.
 const _kMaxResults = 800;
 
+/// One collected work plus the upload date the source reported for it.
+///
+/// The date is kept alongside instead of being re-parsed at render time: the
+/// header's "undated" switch re-filters the same list, and re-parsing hundreds
+/// of descriptions on the UI isolate for a checkbox tap is exactly the kind of
+/// work this page has to avoid.
+class _Hit {
+  const _Hit(this.comic, this.date);
+
+  final Comic comic;
+
+  /// Null when the source gave no upload date.
+  final DateTime? date;
+}
+
 /// Search favourited authors on ONE source, keep only recent works, and show
 /// everything as a single time-ordered feed.
 ///
@@ -45,8 +60,9 @@ class ArtistBatchSearchPage extends StatefulWidget {
   /// Only works dated within this many days are kept. 0 means no limit.
   final int rangeDays;
 
-  /// Whether works the source gave no upload date for are kept. They can't be
-  /// proven recent, so they sort to the very end; off by default.
+  /// Initial state of the "works without a date" switch in the header. The
+  /// switch lives here rather than in the setup dialog so it can be flipped
+  /// once the user sees how many undated works the source actually returned.
   final bool showUndated;
 
   @override
@@ -65,6 +81,13 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
   final Set<String> _seen = <String>{};
 
   late final Map<String, List<String>> _aliases;
+
+  late bool _showUndated = widget.showUndated;
+
+  /// Everything the scan collected, newest first with the undated works last.
+  /// Null until the first scan finishes. Kept so flipping the undated switch
+  /// is a re-filter of this list, not a second pass over every artist.
+  List<_Hit>? _hits;
 
   bool _disposed = false;
   bool _finished = false;
@@ -159,40 +182,78 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
     }
   }
 
+  /// Undated works are hidden unless the switch is on. "All time" keeps
+  /// everything, so the switch has nothing to hide there.
+  bool get _keepsUndated => _showUndated || widget.rangeDays <= 0;
+
+  List<Comic> _visibleFrom(List<_Hit> hits) {
+    if (_keepsUndated) return [for (final h in hits) h.comic];
+    return [
+      for (final h in hits)
+        if (h.date != null) h.comic,
+    ];
+  }
+
+  int _countVisible(List<_Hit> hits) {
+    if (_keepsUndated) return hits.length;
+    var n = 0;
+    for (final h in hits) {
+      if (h.date != null) n++;
+    }
+    return n;
+  }
+
+  void _setShowUndated(bool value) {
+    if (_showUndated == value) return;
+    setState(() {
+      _showUndated = value;
+      final hits = _hits;
+      if (hits != null) _found = _countVisible(hits);
+    });
+    appdata.settings['artistFollowShowUndated'] = value;
+    unawaited(appdata.saveData());
+  }
+
   /// Everything lands on page 1: the feed is sorted globally, so a partial page
   /// would be sorted wrong.
   Future<Res<List<Comic>>> _loadChunk(int page) async {
     if (page > 1) return const Res(<Comic>[]);
 
-    // A retry after an error starts the scan over.
-    if (_finished) {
-      _finished = false;
-      _done = 0;
-      _found = 0;
-      _hidden = 0;
-      _undated = 0;
-      _consecutiveFailures = 0;
-      _seen.clear();
+    // The undated switch flipped: ComicList was rebuilt with a new key, so it
+    // asks for page 1 again. Answer from the cache instead of walking every
+    // artist a second time.
+    final cached = _hits;
+    if (cached != null) {
+      _found = _countVisible(cached);
+      return Res(_visibleFrom(cached), subData: 1);
     }
+
+    // A retry after an error starts the scan over.
+    _done = 0;
+    _found = 0;
+    _hidden = 0;
+    _undated = 0;
+    _consecutiveFailures = 0;
+    _finished = false;
+    _seen.clear();
 
     final cutoff = widget.rangeDays > 0
         ? DateTime.now().subtract(Duration(days: widget.rangeDays))
         : null;
 
-    final dated = <({Comic comic, DateTime? date})>[];
+    final hits = <_Hit>[];
     String? lastError;
 
     for (final artist in widget.artists) {
       if (_disposed) return const Res(<Comic>[]);
-      if (dated.length >= _kMaxResults) break;
+      if (hits.length >= _kMaxResults) break;
 
       final res = await _searchOne(artist);
       if (_disposed) return const Res(<Comic>[]);
 
       if (res != null && res.error) {
         lastError = res.errorMessage ?? 'error';
-        _consecutiveFailures++;
-        if (_consecutiveFailures >= _kMaxConsecutiveFailures) {
+        if (++_consecutiveFailures >= _kMaxConsecutiveFailures) {
           _finished = true;
           if (mounted) setState(() {});
           return Res.error(lastError);
@@ -210,18 +271,17 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
           }
           final d = _comicDate(c);
           if (d == null) {
-            // No upload date: it can't be proven recent. Always counted (the
-            // header reports it); only dropped when a window is set and the
-            // user did not opt into undated works. Kept ones sort last.
+            // No upload date: it can't be proven recent. Always collected —
+            // the header switch decides whether it is listed, so flipping it
+            // never needs another network pass.
             _undated++;
-            if (cutoff != null && !widget.showUndated) continue;
           } else if (cutoff != null && d.isBefore(cutoff)) {
             continue;
           }
           final key = '${c.sourceKey}\u0000${c.id}';
           if (!_seen.add(key)) continue;
-          dated.add((comic: c, date: d));
-          if (dated.length >= _kMaxResults) break;
+          hits.add(_Hit(c, d));
+          if (hits.length >= _kMaxResults) break;
           // A page of results resumes on the UI isolate alongside whatever the
           // home screen's cover refreshes are doing. Hand the isolate back
           // every few items so the heartbeat timer and frames can run.
@@ -233,6 +293,7 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
       }
 
       _done++;
+      _found = _countVisible(hits);
       // Keeps the progress bar moving; a 20-artist scan otherwise looks hung.
       if (mounted) setState(() {});
       await Future.delayed(const Duration(milliseconds: 60));
@@ -240,23 +301,13 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
 
     _finished = true;
 
-    if (dated.isEmpty) {
+    if (hits.isEmpty) {
       if (mounted) setState(() {});
-      if (cutoff != null &&
-          !widget.showUndated &&
-          _undated > 0 &&
-          lastError == null) {
-        return Res.error(
-          'The source returned no upload dates, so nothing could be filtered '
-                  'by recency.'
-              .tl,
-        );
-      }
       return Res.error(lastError ?? 'No recent works'.tl);
     }
 
     // Newest first, undated last.
-    dated.sort((a, b) {
+    hits.sort((a, b) {
       final da = a.date;
       final db = b.date;
       if (da == null && db == null) return 0;
@@ -265,10 +316,11 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
       return db.compareTo(da);
     });
 
-    _found = dated.length;
+    _hits = hits;
+    _found = _countVisible(hits);
     if (mounted) setState(() {});
     // subData pins maxPage to 1: there is no page 2.
-    return Res([for (final e in dated) e.comic], subData: 1);
+    return Res(_visibleFrom(hits), subData: 1);
   }
 
   String get _rangeLabel {
@@ -277,7 +329,9 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
     return '@n days'.tlParams({'n': '$days'});
   }
 
-  Widget _buildProgress() {
+  /// Header above the grid: scan progress, what got filtered out, and the
+  /// switch that reveals the works the source gave no date for.
+  Widget _buildHeader() {
     final total = widget.artists.length;
     final double? ratio = total == 0
         ? null
@@ -289,25 +343,32 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
       if (_undated > 0) '$_undated ${'no date'.tl}',
     ].join(' · ');
 
-    return SliverToBoxAdapter(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _finished ? 'Done'.tl : 'Searching…'.tl,
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-            const SizedBox(height: 4),
-            Text(detail, style: Theme.of(context).textTheme.bodySmall),
-            const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(value: _finished ? 1 : ratio),
-            ),
+    // Only offered once the scan is over (the count is final) and a window is
+    // set — with "All time" nothing is hidden, so there would be nothing to
+    // reveal.
+    final canToggleUndated = _finished && widget.rangeDays > 0 && _undated > 0;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _finished ? 'Done'.tl : 'Searching…'.tl,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: 4),
+          Text(detail, style: Theme.of(context).textTheme.bodySmall),
+          if (canToggleUndated) ...[
+            const SizedBox(height: 6),
+            _UndatedSwitch(value: _showUndated, onChanged: _setShowUndated),
           ],
-        ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(value: _finished ? 1 : ratio),
+          ),
+        ],
       ),
     );
   }
@@ -329,9 +390,56 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
         ),
       ),
       body: ComicList(
+        // Flipping the switch asks for page 1 again; the scan result is cached,
+        // so this only re-filters what is already collected.
+        key: ValueKey(_showUndated),
         loadPage: _loadChunk,
-        leadingSliver: _buildProgress(),
+        // While the first page is loading ComicList renders a bare spinner and
+        // skips leadingSliver entirely — which is why the progress used to be
+        // hidden behind the spinner. errorLeading is the one slot drawn above
+        // that spinner, so the header goes there as well.
+        errorLeading: _buildHeader(),
+        leadingSliver: SliverToBoxAdapter(child: _buildHeader()),
         scrollbarTopPadding: context.padding.top + 56,
+      ),
+    );
+  }
+}
+
+/// Compact checkbox for the header — a full CheckboxListTile would push the
+/// grid down more than it is worth.
+class _UndatedSwitch extends StatelessWidget {
+  const _UndatedSwitch({required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: () => onChanged(!value),
+      borderRadius: BorderRadius.circular(6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 24,
+            height: 24,
+            child: Checkbox(
+              value: value,
+              onChanged: (v) => onChanged(v ?? false),
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.compact,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              'Show works without a date'.tl,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -384,8 +492,10 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
     rangeDays = savedRange;
   }
 
+  // Carried over from the last time the switch was used; it is no longer part
+  // of this dialog because the count is only known after the scan.
   final savedUndated = appdata.settings['artistFollowShowUndated'];
-  var showUndated = savedUndated is bool && savedUndated;
+  final showUndated = savedUndated is bool && savedUndated;
 
   final ok = await showDialog<bool>(
     context: context,
@@ -446,34 +556,7 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    CheckboxListTile(
-                      value: showUndated,
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      // Pointless while "All time" is selected — everything is
-                      // kept anyway.
-                      onChanged: rangeDays == 0
-                          ? null
-                          : (v) => setLocalState(
-                                () => showUndated = v ?? false,
-                              ),
-                      title: Text(
-                        'Show works without a date'.tl,
-                        style: Theme.of(ctx).textTheme.bodyMedium,
-                      ),
-                      subtitle: Text(
-                        rangeDays == 0
-                            ? 'Everything is kept when no time limit is set.'
-                                      .tl
-                            : 'Listed after the dated ones; they may be older '
-                                      'than the selected range.'
-                                  .tl,
-                        style: Theme.of(ctx).textTheme.bodySmall,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 16),
                     Text(
                       'All @n authors are searched one by one on the selected '
                               'source, then merged into one list sorted by '
@@ -507,7 +590,6 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
   // Remember both choices as the defaults for next time.
   SearchShortcutManager.instance.setArtistFollowSourceKeys([source.key]);
   appdata.settings['artistFollowRangeDays'] = rangeDays;
-  appdata.settings['artistFollowShowUndated'] = showUndated;
   unawaited(appdata.saveData());
 
   context.to(
