@@ -555,9 +555,22 @@ class ComicListState extends State<ComicList> {
   }
 
   void _mirrorComicsToDomain(List<Comic> comics) {
-    Future.microtask(
-      () => const ComicStateRepository().mirrorBrowsedComics(comics),
-    );
+    // mirrorBrowsedComics opens a *synchronous* sqlite3 transaction and writes
+    // every comic in one go, on this (UI) isolate. A merged artist feed can
+    // hand back hundreds of comics at once; that single call used to occupy
+    // the UI thread long enough to starve the 1s watchdog heartbeat and get
+    // the app killed. Write in small chunks and yield between them.
+    const chunkSize = 20;
+    Future.microtask(() async {
+      for (var i = 0; i < comics.length; i += chunkSize) {
+        if (!mounted) return;
+        final end = i + chunkSize > comics.length ? comics.length : i + chunkSize;
+        const ComicStateRepository().mirrorBrowsedComics(
+          comics.sublist(i, end),
+        );
+        await Future.delayed(const Duration(milliseconds: 16));
+      }
+    });
   }
 
   @override

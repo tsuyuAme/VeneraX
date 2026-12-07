@@ -5,7 +5,6 @@ import "package:venera/foundation/app.dart";
 import "package:venera/foundation/appdata.dart";
 import "package:venera/foundation/comic_source/comic_source.dart";
 import "package:venera/foundation/favorites.dart";
-import "package:venera/pages/search/search_shortcuts.dart";
 import "package:venera/pages/search_result_page.dart";
 import "package:venera/utils/translations.dart";
 
@@ -120,7 +119,7 @@ class _SliverSearchResultState extends State<_SliverSearchResult>
       if (!mounted) return;
       if (!res.error) {
         setState(() {
-          comics = res.data ?? const <Comic>[];
+          comics = res.data;
           isLoading = false;
         });
       } else {
@@ -134,7 +133,7 @@ class _SliverSearchResultState extends State<_SliverSearchResult>
       if (!mounted) return;
       if (!res.error) {
         setState(() {
-          comics = res.data ?? const <Comic>[];
+          comics = res.data;
           isLoading = false;
         });
       } else {

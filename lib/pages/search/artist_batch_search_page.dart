@@ -147,7 +147,7 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
       }();
       return await future.timeout(_kSearchTimeout);
     } on TimeoutException {
-      return Res.error('Timeout');
+      return Res.error('Timeout'.tl);
     } catch (e) {
       return Res.error(e.toString());
     }

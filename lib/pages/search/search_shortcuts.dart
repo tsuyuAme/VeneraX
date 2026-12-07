@@ -112,10 +112,6 @@ bool comicMatchesAnyAuthor(Comic comic, Iterable<String> artists) {
   return false;
 }
 
-/// Convenience wrapper for a single artist name.
-bool comicMatchesAuthor(Comic comic, String artist) =>
-    comicMatchesAnyAuthor(comic, [artist]);
-
 /// All names a followed artist may appear as on a source: display name plus
 /// the original tag.
 List<String> authorAliases(String name, [SearchShortcut? shortcut]) {
@@ -321,21 +317,6 @@ class SearchShortcutManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// All followed author names (display + raw forms), de-duplicated.
-  List<String> get followedAuthorNames {
-    final out = <String>[];
-    final seen = <String>{};
-    for (final s in all) {
-      if (!s.isAuthor) continue;
-      for (final name in [s.value, if (s.rawValue != null) s.rawValue!]) {
-        final n = normalizeAuthorName(name);
-        if (n.isEmpty || !seen.add(n)) continue;
-        out.add(name);
-      }
-    }
-    return out;
-  }
-
   /// Whether [name] is followed on any source (normalized cross-source match).
   bool isAuthorFollowed(String name) {
     if (normalizeAuthorName(name).isEmpty) return false;
@@ -382,16 +363,6 @@ class SearchShortcutManager extends ChangeNotifier {
       ),
     );
     return true;
-  }
-
-  /// Avatar URL for a followed author name, if any binding recorded one.
-  String? authorAvatar(String name) {
-    for (final s in all) {
-      if (s.isAuthor && s.matchesAuthorName(name) && s.avatar != null) {
-        return s.avatar;
-      }
-    }
-    return null;
   }
 
   void add(SearchShortcut shortcut) {

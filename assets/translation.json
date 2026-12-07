@@ -2215,7 +2215,22 @@
     "Scan the config QR code shown on another device": "扫描另一台设备上的配置二维码",
     "Connecting…": "正在连接…",
     "Upload to the cloud?": "上传到云端？",
-    "This device's data will be uploaded as the latest backup. Other devices get it the next time they sync.": "本机数据会作为最新备份上传。其他设备下次同步时会拿到这份数据。"
+    "This device's data will be uploaded as the latest backup. Other devices get it the next time they sync.": "本机数据会作为最新备份上传。其他设备下次同步时会拿到这份数据。",
+    "@n days": "@n 天",
+    "All time": "不限时间",
+    "No recent works": "近期没有新作品",
+    "Searching…": "正在检索…",
+    "Show works without a date": "显示无日期的作品",
+    "Uploaded within": "上传时间范围",
+    "authors": "位画师",
+    "filtered out": "条已过滤",
+    "no date": "条无日期",
+    "works": "部作品",
+    "Timeout": "超时",
+    "Everything is kept when no time limit is set.": "选择「不限时间」时会保留所有作品。",
+    "Listed after the dated ones; they may be older than the selected range.": "排在有日期的作品之后；实际发布日期可能早于所选范围。",
+    "All @n authors are searched one by one on the selected source, then merged into one list sorted by upload date.": "将在所选源上依次检索全部 @n 位画师，再合并成一个按上传日期排序的列表。",
+    "The source returned no upload dates, so nothing could be filtered by recency.": "该源没有返回上传日期，无法按时间范围筛选。"
   },
   "zh_TW": {
     "Incomplete chapter list": "章節目錄不完整，已保留上次追更記錄",
@@ -4433,6 +4448,21 @@
     "Scan the config QR code shown on another device": "掃描另一台裝置上的設定 QR 碼",
     "Connecting…": "正在連線…",
     "Upload to the cloud?": "上傳到雲端？",
-    "This device's data will be uploaded as the latest backup. Other devices get it the next time they sync.": "本機資料會作為最新備份上傳。其他裝置下次同步時會拿到這份資料。"
+    "This device's data will be uploaded as the latest backup. Other devices get it the next time they sync.": "本機資料會作為最新備份上傳。其他裝置下次同步時會拿到這份資料。",
+    "@n days": "@n 天",
+    "All time": "不限時間",
+    "No recent works": "近期沒有新作品",
+    "Searching…": "正在檢索…",
+    "Show works without a date": "顯示無日期的作品",
+    "Uploaded within": "上傳時間範圍",
+    "authors": "位畫師",
+    "filtered out": "條已過濾",
+    "no date": "條無日期",
+    "works": "部作品",
+    "Timeout": "超時",
+    "Everything is kept when no time limit is set.": "選擇「不限時間」時會保留所有作品。",
+    "Listed after the dated ones; they may be older than the selected range.": "排在日期的作品之後；實際發布日期可能早於所選範圍。",
+    "All @n authors are searched one by one on the selected source, then merged into one list sorted by upload date.": "將在所選源上依序檢索全部 @n 位畫師，再合併成一個按上傳日期排序的清單。",
+    "The source returned no upload dates, so nothing could be filtered by recency.": "該源沒有回傳上傳日期，無法按時間範圍篩選。"
   }
 }
