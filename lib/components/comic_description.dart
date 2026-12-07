@@ -164,7 +164,7 @@ class ComicDescription extends StatelessWidget {
           Colors.pinkAccent,
         )
       else if (tagText != null)
-        _tagsTextRow(context, tagText),
+        _WrappingRow(child: _tagsTextRow(context, tagText)),
       // Detail: same labeled row style as Author / Source.
       if (update != null && isDetail)
         _infoRow(context, "Update Time".tl, update, Colors.teal),
@@ -232,12 +232,12 @@ class ComicDescription extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           softWrap: true,
         );
-        final visibleRows = _visibleRowCount(
+        final rowSpans = _visibleRowSpans(
           constraints.maxHeight,
           reservedHeight:
               titleHeight + (showRating ? 17 : 0) + (hasFooter ? 18 : 0),
           rowHeight: rowHeight,
-          totalRows: bodyRows.length,
+          rows: bodyRows,
         );
         final body = <Widget>[
           if (showTitle) ...[
@@ -266,11 +266,14 @@ class ComicDescription extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final row in bodyRows.take(visibleRows))
+                for (var i = 0; i < rowSpans.length; i++)
                   if (constraints.hasBoundedHeight)
-                    SizedBox(height: rowHeight, child: row)
+                    SizedBox(
+                      height: rowHeight * rowSpans[i],
+                      child: bodyRows[i],
+                    )
                   else
-                    row,
+                    bodyRows[i],
               ],
             ),
         ];
@@ -377,19 +380,38 @@ class ComicDescription extends StatelessWidget {
     );
   }
 
-  int _visibleRowCount(
+  /// How many of [rows] fit, and how many line slots each of them takes.
+  ///
+  /// A row that may wrap (the tags text on a list tile) asks for two slots and
+  /// drops back to one when that is the only way to keep it visible; anything
+  /// that still does not fit is left out, which is what a fixed-height tile has
+  /// to do. The returned list is parallel to the rows that get drawn.
+  List<int> _visibleRowSpans(
     double maxHeight, {
     required double reservedHeight,
     required double rowHeight,
-    required int totalRows,
+    required List<Widget> rows,
     int extraRows = 0,
   }) {
+    final spans = [for (final row in rows) _rowSpan(row)];
     if (maxHeight.isInfinite || rowHeight <= 0) {
-      return totalRows;
+      return spans;
     }
-    final count = ((maxHeight - reservedHeight) / rowHeight).floor();
-    return count.clamp(0, math.min(totalRows, 5 + extraRows));
+    final capacity = math.min(
+      ((maxHeight - reservedHeight) / rowHeight).floor(),
+      5 + extraRows,
+    );
+    var used = 0;
+    for (var i = 0; i < spans.length; i++) {
+      if (used + spans[i] > capacity && spans[i] > 1) spans[i] = 1;
+      if (used + spans[i] > capacity) return spans.sublist(0, i);
+      used += spans[i];
+    }
+    return spans;
   }
+
+  /// Line slots a body row occupies. Only the tags text wraps.
+  int _rowSpan(Widget row) => row is _WrappingRow ? row.lines : 1;
 
   double _rowHeight(BuildContext context, List<String?> values) {
     final painter = TextPainter(
@@ -865,6 +887,21 @@ class ComicDescription extends StatelessWidget {
         descriptionSource == null ||
         descriptionSource == source;
   }
+}
+
+/// Marks a body row that is allowed to wrap onto more than one line.
+///
+/// Body rows are drawn into fixed-height slots so the tile can decide how many
+/// of them fit; the tags text is the one row that reads badly on a single line
+/// and asks for two slots instead.
+class _WrappingRow extends StatelessWidget {
+  const _WrappingRow({required this.child, this.lines = 2});
+
+  final Widget child;
+  final int lines;
+
+  @override
+  Widget build(BuildContext context) => child;
 }
 
 class _DescriptionTag {
