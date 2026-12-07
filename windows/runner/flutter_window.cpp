@@ -62,21 +62,6 @@ void monitorUIThread() {
         auto now = std::chrono::steady_clock::now();
         auto duration = now - lastHeartbeat.load();
 
-        // Flutter throttles or suspends Dart timers when the window is not in
-        // the foreground, so the 1s heartBeat channel stops on its own. That
-        // is an idle app, not a hung UI thread - do not kill it. Pause the
-        // watchdog (and re-arm the clock) while another process owns the
-        // foreground.
-        HWND foreground = GetForegroundWindow();
-        DWORD foregroundPid = 0;
-        if (foreground == nullptr ||
-            GetWindowThreadProcessId(foreground, &foregroundPid) == 0 ||
-            foregroundPid != GetCurrentProcessId()) {
-            lastHeartbeat = std::chrono::steady_clock::now();
-            std::this_thread::sleep_for(std::chrono::seconds(1));
-            continue;
-        }
-
         if (duration > normalTimeout) {
             std::cerr << "The UI thread is dead. Terminate the application.";
             // The exit code says nothing; this tells the next launch it froze.
