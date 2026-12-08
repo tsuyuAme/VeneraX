@@ -1,4 +1,3 @@
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -13,13 +12,21 @@ import 'package:venera/utils/translations.dart';
 /// Per-request timeout. 20s used to let one stuck source stall a whole batch.
 const _kSearchTimeout = Duration(seconds: 10);
 
-/// Give up after this many consecutive failures (logged-out source, no
-/// network) instead of grinding through every remaining artist.
+/// Give up after this many failures in total (logged-out source, no network)
+/// instead of grinding through every remaining artist.
 const _kMaxConsecutiveFailures = 3;
 
 /// Hard ceiling on collected works, so a 30-day window over 50 artists can't
 /// build a list big enough to hurt.
 const _kMaxResults = 800;
+
+/// How many artists are in flight at once.
+///
+/// Three is the point where the wall clock drops noticeably (a 20-artist scan
+/// is 20 network round trips) while the source still sees a human-ish request
+/// rate. Everything still runs on the UI isolate, so a larger number only
+/// trades stalls for throughput.
+const _kConcurrency = 3;
 
 /// One collected work plus the upload date the source reported for it.
 ///
@@ -28,23 +35,25 @@ const _kMaxResults = 800;
 /// of descriptions on the UI isolate for a checkbox tap is exactly the kind of
 /// work this page has to avoid.
 class _Hit {
-  const _Hit(this.comic, this.date);
+  const _Hit(this.comic, this.date, this.artist);
 
   final Comic comic;
 
   /// Null when the source gave no upload date.
   final DateTime? date;
+
+  /// The followed author this work was found under, used to group the works
+  /// that carry no date (they can't be ordered against anything, so the author
+  /// is the only meaningful grouping left).
+  final String artist;
 }
 
 /// Search favourited authors on ONE source, keep only recent works, and show
 /// everything as a single time-ordered feed.
 ///
-/// All artists are searched sequentially (one request at a time, with a short
-/// gap) because the feed has to be globally sorted by date — you can't sort
-/// until the last artist is done. Sequential awaits keep the UI isolate free,
-/// which is what the 10s "window stopped responding" watchdog actually cares
-/// about; the old version fired everything at once and waited on a JS pool that
-/// had collapsed to a single engine.
+/// The results are laid out directly in a [CustomScrollView] instead of going
+/// through [ComicList]: works with an upload date form one date-ordered grid,
+/// and the rest sit below in per-author groups that can be folded away.
 class ArtistBatchSearchPage extends StatefulWidget {
   const ArtistBatchSearchPage({
     super.key,
@@ -80,14 +89,19 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
   /// is only listed once.
   final Set<String> _seen = <String>{};
 
+  /// Author groups the user folded away.
+  final Set<String> _collapsed = <String>{};
+
   late final Map<String, List<String>> _aliases;
 
   late bool _showUndated = widget.showUndated;
 
   /// Everything the scan collected, newest first with the undated works last.
   /// Null until the first scan finishes. Kept so flipping the undated switch
-  /// is a re-filter of this list, not a second pass over every artist.
+  /// is a rebuild of the layout, not a second pass over every artist.
   List<_Hit>? _hits;
+
+  String? _error;
 
   bool _disposed = false;
   bool _finished = false;
@@ -98,6 +112,7 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
     _aliases = {
       for (final artist in widget.artists) artist: _aliasesFor(artist),
     };
+    unawaited(_scan());
   }
 
   @override
@@ -186,15 +201,7 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
   /// everything, so the switch has nothing to hide there.
   bool get _keepsUndated => _showUndated || widget.rangeDays <= 0;
 
-  List<Comic> _visibleFrom(List<_Hit> hits) {
-    if (_keepsUndated) return [for (final h in hits) h.comic];
-    return [
-      for (final h in hits)
-        if (h.date != null) h.comic,
-    ];
-  }
-
-  int _countVisible(List<_Hit> hits) {
+  int _visibleCount(List<_Hit> hits) {
     if (_keepsUndated) return hits.length;
     var n = 0;
     for (final h in hits) {
@@ -208,102 +215,128 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
     setState(() {
       _showUndated = value;
       final hits = _hits;
-      if (hits != null) _found = _countVisible(hits);
+      if (hits != null) _found = _visibleCount(hits);
     });
     appdata.settings['artistFollowShowUndated'] = value;
     unawaited(appdata.saveData());
   }
 
-  /// Everything lands on page 1: the feed is sorted globally, so a partial page
-  /// would be sorted wrong.
-  Future<Res<List<Comic>>> _loadChunk(int page) async {
-    if (page > 1) return const Res(<Comic>[]);
+  void _toggleGroup(String artist) {
+    setState(() {
+      if (!_collapsed.remove(artist)) _collapsed.add(artist);
+    });
+  }
 
-    // The undated switch flipped: ComicList was rebuilt with a new key, so it
-    // asks for page 1 again. Answer from the cache instead of walking every
-    // artist a second time.
-    final cached = _hits;
-    if (cached != null) {
-      _found = _countVisible(cached);
-      return Res(_visibleFrom(cached), subData: 1);
-    }
+  void _toggleAll(Iterable<String> artists) {
+    final allCollapsed = artists.every(_collapsed.contains);
+    setState(() {
+      if (allCollapsed) {
+        _collapsed.removeAll(artists);
+      } else {
+        _collapsed.addAll(artists);
+      }
+    });
+  }
 
-    // A retry after an error starts the scan over.
+  void _restart() {
+    setState(() {
+      _hits = null;
+      _error = null;
+    });
+    unawaited(_scan());
+  }
+
+  /// Walk every followed artist with a small worker pool.
+  ///
+  /// The feed has to be globally sorted by date, so nothing is shown until the
+  /// last artist is done — running three at a time is what keeps that wait
+  /// tolerable.
+  Future<void> _scan() async {
     _done = 0;
     _found = 0;
     _hidden = 0;
     _undated = 0;
     _consecutiveFailures = 0;
-    _finished = false;
     _seen.clear();
+    _finished = false;
 
     final cutoff = widget.rangeDays > 0
         ? DateTime.now().subtract(Duration(days: widget.rangeDays))
         : null;
 
     final hits = <_Hit>[];
+    var next = 0;
+    var aborted = false;
     String? lastError;
 
-    for (final artist in widget.artists) {
-      if (_disposed) return const Res(<Comic>[]);
-      if (hits.length >= _kMaxResults) break;
+    Future<void> worker() async {
+      while (true) {
+        if (_disposed || aborted) return;
+        if (hits.length >= _kMaxResults) return;
+        final index = next++;
+        if (index >= widget.artists.length) return;
+        final artist = widget.artists[index];
 
-      final res = await _searchOne(artist);
-      if (_disposed) return const Res(<Comic>[]);
+        final res = await _searchOne(artist);
+        if (_disposed) return;
 
-      if (res != null && res.error) {
-        lastError = res.errorMessage ?? 'error';
-        if (++_consecutiveFailures >= _kMaxConsecutiveFailures) {
-          _finished = true;
-          if (mounted) setState(() {});
-          return Res.error(lastError);
+        if (res != null && res.error) {
+          lastError = res.errorMessage ?? 'error';
+          if (++_consecutiveFailures >= _kMaxConsecutiveFailures) {
+            aborted = true;
+            return;
+          }
+        } else if (res != null) {
+          _consecutiveFailures = 0;
+          final aliases = _aliases[artist] ?? [artist];
+          var processed = 0;
+          for (final c in res.data) {
+            // Strict author check: a keyword inside a title must not pull in
+            // someone else's work.
+            if (!comicMatchesAnyAuthor(c, aliases)) {
+              _hidden++;
+              continue;
+            }
+            final d = _comicDate(c);
+            if (d == null) {
+              // No upload date: it can't be proven recent. Always collected —
+              // the header switch decides whether it is listed, so flipping it
+              // never needs another network pass.
+              _undated++;
+            } else if (cutoff != null && d.isBefore(cutoff)) {
+              continue;
+            }
+            final key = '${c.sourceKey}\u0000${c.id}';
+            if (!_seen.add(key)) continue;
+            hits.add(_Hit(c, d, artist));
+            if (hits.length >= _kMaxResults) break;
+            // A page of results resumes on the UI isolate alongside whatever
+            // the rest of the app is doing. Hand the isolate back every few
+            // items so the heartbeat timer and frames can run.
+            if (++processed % 8 == 0) {
+              await Future.delayed(Duration.zero);
+              if (_disposed) return;
+            }
+          }
         }
-      } else if (res != null) {
-        _consecutiveFailures = 0;
-        final aliases = _aliases[artist] ?? [artist];
-        var processed = 0;
-        for (final c in res.data) {
-          // Strict author check: a keyword inside a title must not pull in
-          // someone else's work.
-          if (!comicMatchesAnyAuthor(c, aliases)) {
-            _hidden++;
-            continue;
-          }
-          final d = _comicDate(c);
-          if (d == null) {
-            // No upload date: it can't be proven recent. Always collected —
-            // the header switch decides whether it is listed, so flipping it
-            // never needs another network pass.
-            _undated++;
-          } else if (cutoff != null && d.isBefore(cutoff)) {
-            continue;
-          }
-          final key = '${c.sourceKey}\u0000${c.id}';
-          if (!_seen.add(key)) continue;
-          hits.add(_Hit(c, d));
-          if (hits.length >= _kMaxResults) break;
-          // A page of results resumes on the UI isolate alongside whatever the
-          // home screen's cover refreshes are doing. Hand the isolate back
-          // every few items so the heartbeat timer and frames can run.
-          if (++processed % 8 == 0) {
-            await Future.delayed(Duration.zero);
-            if (_disposed) return const Res(<Comic>[]);
-          }
-        }
+
+        _done++;
+        _found = _visibleCount(hits);
+        // Keeps the progress bar moving; a 20-artist scan otherwise looks hung.
+        if (mounted) setState(() {});
       }
-
-      _done++;
-      _found = _countVisible(hits);
-      // Keeps the progress bar moving; a 20-artist scan otherwise looks hung.
-      if (mounted) setState(() {});
-      await Future.delayed(const Duration(milliseconds: 60));
     }
 
-    _finished = true;
+    await Future.wait([
+      for (var i = 0; i < _kConcurrency; i++) worker(),
+    ]);
+
+    if (_disposed) return;
 
     if (hits.isEmpty) {
-      if (mounted) setState(() {});
-      return Res.error(lastError ?? 'No recent works'.tl);
+      _finished = true;
+      if (mounted) setState(() => _error = lastError ?? 'No recent works'.tl);
+      return;
     }
 
     // Newest first, undated last.
@@ -316,11 +349,15 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
       return db.compareTo(da);
     });
 
-    _hits = hits;
-    _found = _countVisible(hits);
-    if (mounted) setState(() {});
-    // subData pins maxPage to 1: there is no page 2.
-    return Res(_visibleFrom(hits), subData: 1);
+    _finished = true;
+    if (!mounted) {
+      _hits = hits;
+      return;
+    }
+    setState(() {
+      _hits = hits;
+      _found = _visibleCount(hits);
+    });
   }
 
   String get _rangeLabel {
@@ -373,6 +410,123 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
     );
   }
 
+  Widget _buildUndatedTitle(List<String> artists, int total) {
+    final allCollapsed = artists.every(_collapsed.contains);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 24, 8, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${'Works without a date'.tl} · $total',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+          ),
+          TextButton(
+            onPressed: () => _toggleAll(artists),
+            child: Text(allCollapsed ? 'Expand all'.tl : 'Collapse all'.tl),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildBody() {
+    final error = _error;
+    if (error != null && _hits == null) {
+      return [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(error, textAlign: TextAlign.center),
+                  const SizedBox(height: 12),
+                  Button.filled(onPressed: _restart, child: Text('Retry'.tl)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
+
+    final hits = _hits;
+    if (hits == null) {
+      return const [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      ];
+    }
+
+    final dated = <Comic>[];
+    final undated = <String, List<Comic>>{};
+    for (final hit in hits) {
+      if (hit.date != null) {
+        dated.add(hit.comic);
+      } else if (_keepsUndated) {
+        (undated[hit.artist] ??= <Comic>[]).add(hit.comic);
+      }
+    }
+
+    final slivers = <Widget>[];
+    if (dated.isNotEmpty) {
+      slivers.add(SliverGridComics(comics: dated));
+    }
+    if (undated.isNotEmpty) {
+      // Followed-artist order, so the groups don't jump around between runs.
+      final names = [
+        for (final a in widget.artists)
+          if (undated.containsKey(a)) a,
+      ];
+      slivers.add(
+        SliverToBoxAdapter(
+          child: _buildUndatedTitle(
+            names,
+            undated.values.fold<int>(0, (sum, list) => sum + list.length),
+          ),
+        ),
+      );
+      for (final name in names) {
+        final comics = undated[name]!;
+        final collapsed = _collapsed.contains(name);
+        slivers.add(
+          SliverToBoxAdapter(
+            child: _UndatedGroupHeader(
+              artist: name,
+              count: comics.length,
+              collapsed: collapsed,
+              onTap: () => _toggleGroup(name),
+            ),
+          ),
+        );
+        if (!collapsed) {
+          slivers.add(
+            SliverGridComics(
+              key: ValueKey('undated-$name'),
+              comics: comics,
+            ),
+          );
+        }
+      }
+    }
+
+    if (slivers.isEmpty) {
+      slivers.add(
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(child: Text('No recent works'.tl)),
+        ),
+      );
+    }
+    return slivers;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -389,18 +543,59 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
           ],
         ),
       ),
-      body: ComicList(
-        // Flipping the switch asks for page 1 again; the scan result is cached,
-        // so this only re-filters what is already collected.
-        key: ValueKey(_showUndated),
-        loadPage: _loadChunk,
-        // While the first page is loading ComicList renders a bare spinner and
-        // skips leadingSliver entirely — which is why the progress used to be
-        // hidden behind the spinner. errorLeading is the one slot drawn above
-        // that spinner, so the header goes there as well.
-        errorLeading: _buildHeader(),
-        leadingSliver: SliverToBoxAdapter(child: _buildHeader()),
-        scrollbarTopPadding: context.padding.top + 56,
+      // Not [ComicList]: the feed is two different layouts (one date-ordered
+      // grid, then per-author groups), and ComicList's first-page branch
+      // renders a bare spinner that hid the progress header entirely.
+      body: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(child: _buildHeader()),
+          ..._buildBody(),
+        ],
+      ),
+    );
+  }
+}
+
+/// Fold/unfold header for one author's undated works.
+class _UndatedGroupHeader extends StatelessWidget {
+  const _UndatedGroupHeader({
+    required this.artist,
+    required this.count,
+    required this.collapsed,
+    required this.onTap,
+  });
+
+  final String artist;
+  final int count;
+  final bool collapsed;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+        child: Row(
+          children: [
+            Icon(
+              collapsed ? Icons.chevron_right : Icons.expand_more,
+              size: 20,
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                artist,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text('$count', style: theme.textTheme.bodySmall),
+          ],
+        ),
       ),
     );
   }
@@ -558,9 +753,8 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      'All @n authors are searched one by one on the selected '
-                              'source, then merged into one list sorted by '
-                              'upload date.'
+                      'All @n authors are searched on the selected source, '
+                              'then merged into one list sorted by upload date.'
                           .tlParams({'n': '${names.length}'}),
                       style: Theme.of(ctx).textTheme.bodySmall,
                     ),
