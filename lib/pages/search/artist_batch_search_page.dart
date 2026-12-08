@@ -16,9 +16,11 @@ const _kSearchTimeout = Duration(seconds: 10);
 /// instead of grinding through every remaining artist.
 const _kMaxConsecutiveFailures = 3;
 
-/// Hard ceiling on collected works, so a 30-day window over 50 artists can't
-/// build a list big enough to hurt.
-const _kMaxResults = 800;
+/// Hard ceiling on collected works, so a 6-month window over 50 artists can't
+/// build a list big enough to hurt. One page per artist is roughly 25-100
+/// items, so this only bites on very wide windows; the header says so when it
+/// does.
+const _kMaxResults = 1500;
 
 /// How many artists are in flight at once.
 ///
@@ -61,6 +63,7 @@ class ArtistBatchSearchPage extends StatefulWidget {
     required this.source,
     this.rangeDays = 7,
     this.showUndated = false,
+    this.showFiltered = false,
   });
 
   final List<String> artists;
@@ -74,6 +77,10 @@ class ArtistBatchSearchPage extends StatefulWidget {
   /// once the user sees how many undated works the source actually returned.
   final bool showUndated;
 
+  /// Initial state of the "works filtered out" switch. Same reasoning as
+  /// [showUndated]: the count is only known after the scan.
+  final bool showFiltered;
+
   @override
   State<ArtistBatchSearchPage> createState() => _ArtistBatchSearchPageState();
 }
@@ -85,9 +92,18 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
   int _undated = 0;
   int _consecutiveFailures = 0;
 
+  /// Set when the scan stopped at [_kMaxResults] with artists left over, so the
+  /// header can say why the feed is shorter than the window would suggest.
+  bool _truncated = false;
+
   /// Comics already collected, so a work appearing under two artists' results
   /// is only listed once.
   final Set<String> _seen = <String>{};
+
+  /// Same, for the works that failed the author check. Kept in its own set so
+  /// a work rejected under one artist can still be listed when it legitimately
+  /// matches another one.
+  final Set<String> _seenFiltered = <String>{};
 
   /// Author groups the user folded away.
   final Set<String> _collapsed = <String>{};
@@ -96,10 +112,16 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
 
   late bool _showUndated = widget.showUndated;
 
+  late bool _showFiltered = widget.showFiltered;
+
   /// Everything the scan collected, newest first with the undated works last.
   /// Null until the first scan finishes. Kept so flipping the undated switch
   /// is a rebuild of the layout, not a second pass over every artist.
   List<_Hit>? _hits;
+
+  /// Works the author check threw away. Collected for the same reason as
+  /// [_hits]: the header switch reveals them without a second network pass.
+  List<_Hit>? _filtered;
 
   String? _error;
 
@@ -221,6 +243,13 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
     unawaited(appdata.saveData());
   }
 
+  void _setShowFiltered(bool value) {
+    if (_showFiltered == value) return;
+    setState(() => _showFiltered = value);
+    appdata.settings['artistFollowShowFiltered'] = value;
+    unawaited(appdata.saveData());
+  }
+
   void _toggleGroup(String artist) {
     setState(() {
       if (!_collapsed.remove(artist)) _collapsed.add(artist);
@@ -241,6 +270,7 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
   void _restart() {
     setState(() {
       _hits = null;
+      _filtered = null;
       _error = null;
     });
     unawaited(_scan());
@@ -258,13 +288,16 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
     _undated = 0;
     _consecutiveFailures = 0;
     _seen.clear();
+    _seenFiltered.clear();
     _finished = false;
+    _truncated = false;
 
     final cutoff = widget.rangeDays > 0
         ? DateTime.now().subtract(Duration(days: widget.rangeDays))
         : null;
 
     final hits = <_Hit>[];
+    final filtered = <_Hit>[];
     var next = 0;
     var aborted = false;
     String? lastError;
@@ -272,7 +305,10 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
     Future<void> worker() async {
       while (true) {
         if (_disposed || aborted) return;
-        if (hits.length >= _kMaxResults) return;
+        if (hits.length >= _kMaxResults) {
+          if (next < widget.artists.length) _truncated = true;
+          return;
+        }
         final index = next++;
         if (index >= widget.artists.length) return;
         final artist = widget.artists[index];
@@ -291,25 +327,39 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
           final aliases = _aliases[artist] ?? [artist];
           var processed = 0;
           for (final c in res.data) {
+            final d = _comicDate(c);
+            // Same recency window for both lists: a work outside the range is
+            // not interesting even as a "what got dropped" sample.
+            if (d != null && cutoff != null && d.isBefore(cutoff)) continue;
+
             // Strict author check: a keyword inside a title must not pull in
             // someone else's work.
             if (!comicMatchesAnyAuthor(c, aliases)) {
-              _hidden++;
+              final key = '${c.sourceKey}\u0000${c.id}';
+              // Already listed as a real hit under another artist — showing it
+              // here as well would just be the same card twice.
+              if (!_seen.contains(key) &&
+                  _seenFiltered.add(key) &&
+                  filtered.length < _kMaxResults) {
+                filtered.add(_Hit(c, d, artist));
+              }
+              _hidden = filtered.length;
               continue;
             }
-            final d = _comicDate(c);
+
             if (d == null) {
               // No upload date: it can't be proven recent. Always collected —
               // the header switch decides whether it is listed, so flipping it
               // never needs another network pass.
               _undated++;
-            } else if (cutoff != null && d.isBefore(cutoff)) {
-              continue;
             }
             final key = '${c.sourceKey}\u0000${c.id}';
             if (!_seen.add(key)) continue;
             hits.add(_Hit(c, d, artist));
-            if (hits.length >= _kMaxResults) break;
+            if (hits.length >= _kMaxResults) {
+              _truncated = true;
+              break;
+            }
             // A page of results resumes on the UI isolate alongside whatever
             // the rest of the app is doing. Hand the isolate back every few
             // items so the heartbeat timer and frames can run.
@@ -333,41 +383,42 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
 
     if (_disposed) return;
 
-    if (hits.isEmpty) {
-      _finished = true;
+    _finished = true;
+
+    if (hits.isEmpty && filtered.isEmpty) {
       if (mounted) setState(() => _error = lastError ?? 'No recent works'.tl);
       return;
     }
 
     // Newest first, undated last.
-    hits.sort((a, b) {
+    int byDate(_Hit a, _Hit b) {
       final da = a.date;
       final db = b.date;
       if (da == null && db == null) return 0;
       if (da == null) return 1;
       if (db == null) return -1;
       return db.compareTo(da);
-    });
+    }
 
-    _finished = true;
+    hits.sort(byDate);
+    filtered.sort(byDate);
+
     if (!mounted) {
       _hits = hits;
+      _filtered = filtered;
       return;
     }
     setState(() {
       _hits = hits;
+      _filtered = filtered;
       _found = _visibleCount(hits);
     });
   }
 
-  String get _rangeLabel {
-    final days = widget.rangeDays;
-    if (days <= 0) return 'All time'.tl;
-    return '@n days'.tlParams({'n': '$days'});
-  }
+  String get _rangeLabel => _rangeText(widget.rangeDays);
 
   /// Header above the grid: scan progress, what got filtered out, and the
-  /// switch that reveals the works the source gave no date for.
+  /// switches that reveal the works the feed would otherwise drop.
   Widget _buildHeader() {
     final total = widget.artists.length;
     final double? ratio = total == 0
@@ -378,12 +429,14 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
       if (_found > 0) '$_found ${'works'.tl}',
       if (_hidden > 0) '$_hidden ${'filtered out'.tl}',
       if (_undated > 0) '$_undated ${'no date'.tl}',
+      if (_truncated) 'Result limit reached'.tl,
     ].join(' · ');
 
     // Only offered once the scan is over (the count is final) and a window is
     // set — with "All time" nothing is hidden, so there would be nothing to
     // reveal.
     final canToggleUndated = _finished && widget.rangeDays > 0 && _undated > 0;
+    final canToggleFiltered = _finished && _hidden > 0;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
@@ -396,10 +449,18 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
           ),
           const SizedBox(height: 4),
           Text(detail, style: Theme.of(context).textTheme.bodySmall),
-          if (canToggleUndated) ...[
-            const SizedBox(height: 6),
-            _UndatedSwitch(value: _showUndated, onChanged: _setShowUndated),
-          ],
+          if (canToggleUndated)
+            _HeaderSwitch(
+              label: 'Show works without a date'.tl,
+              value: _showUndated,
+              onChanged: _setShowUndated,
+            ),
+          if (canToggleFiltered)
+            _HeaderSwitch(
+              label: 'Show filtered out works'.tl,
+              value: _showFiltered,
+              onChanged: _setShowFiltered,
+            ),
           const SizedBox(height: 8),
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
@@ -516,11 +577,30 @@ class _ArtistBatchSearchPageState extends State<ArtistBatchSearchPage> {
       }
     }
 
-    if (slivers.isEmpty) {
+    // Only materialised when the switch is on: the grid builds a tile per
+    // entry, and the filtered list can be as long as the feed itself.
+    final filtered = _showFiltered ? _filtered : null;
+    final hasFiltered = filtered != null && filtered.isNotEmpty;
+
+    if (slivers.isEmpty && !hasFiltered) {
       slivers.add(
         SliverFillRemaining(
           hasScrollBody: false,
           child: Center(child: Text('No recent works'.tl)),
+        ),
+      );
+    }
+
+    if (filtered != null && filtered.isNotEmpty) {
+      slivers.add(
+        SliverToBoxAdapter(
+          child: _SectionTitle('Filtered out'.tl, filtered.length),
+        ),
+      );
+      slivers.add(
+        SliverGridComics(
+          key: const ValueKey('filtered'),
+          comics: [for (final h in filtered) h.comic],
         ),
       );
     }
@@ -603,9 +683,14 @@ class _UndatedGroupHeader extends StatelessWidget {
 
 /// Compact checkbox for the header — a full CheckboxListTile would push the
 /// grid down more than it is worth.
-class _UndatedSwitch extends StatelessWidget {
-  const _UndatedSwitch({required this.value, required this.onChanged});
+class _HeaderSwitch extends StatelessWidget {
+  const _HeaderSwitch({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
 
+  final String label;
   final bool value;
   final ValueChanged<bool> onChanged;
 
@@ -614,27 +699,46 @@ class _UndatedSwitch extends StatelessWidget {
     return InkWell(
       onTap: () => onChanged(!value),
       borderRadius: BorderRadius.circular(6),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 24,
-            height: 24,
-            child: Checkbox(
-              value: value,
-              onChanged: (v) => onChanged(v ?? false),
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              visualDensity: VisualDensity.compact,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: Checkbox(
+                value: value,
+                onChanged: (v) => onChanged(v ?? false),
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              'Show works without a date'.tl,
-              style: Theme.of(context).textTheme.bodySmall,
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(label, style: Theme.of(context).textTheme.bodySmall),
             ),
-          ),
-        ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Title row for an extra section below the main feed.
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.title, this.count);
+
+  final String title;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 4),
+      child: Text(
+        '$title · $count',
+        style: Theme.of(context).textTheme.titleSmall,
       ),
     );
   }
@@ -650,7 +754,16 @@ List<ComicSource> _searchableSources() {
   return filtered.isEmpty ? all : filtered;
 }
 
-const _kRangeOptions = <int>[3, 7, 14, 30, 0];
+/// Recency windows, in days. Months are counted as 30 days.
+const _kRangeOptions = <int>[7, 14, 30, 90, 180, 0];
+
+/// Label for a window, shared by the picker and the app bar subtitle.
+String _rangeText(int days) {
+  if (days <= 0) return 'All time'.tl;
+  if (days == 30) return '1 month'.tl;
+  if (days % 30 == 0) return '@n months'.tlParams({'n': '${days ~/ 30}'});
+  return '@n days'.tlParams({'n': '$days'});
+}
 
 /// Pick ONE source and a recency window, then search every followed author.
 ///
@@ -691,6 +804,8 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
   // of this dialog because the count is only known after the scan.
   final savedUndated = appdata.settings['artistFollowShowUndated'];
   final showUndated = savedUndated is bool && savedUndated;
+  final savedFiltered = appdata.settings['artistFollowShowFiltered'];
+  final showFiltered = savedFiltered is bool && savedFiltered;
 
   final ok = await showDialog<bool>(
     context: context,
@@ -738,11 +853,7 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
                       children: [
                         for (final days in _kRangeOptions)
                           ChoiceChip(
-                            label: Text(
-                              days == 0
-                                  ? 'All time'.tl
-                                  : '@n days'.tlParams({'n': '$days'}),
-                            ),
+                            label: Text(_rangeText(days)),
                             selected: rangeDays == days,
                             onSelected: (v) {
                               if (!v) return;
@@ -792,6 +903,7 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
       source: source,
       rangeDays: rangeDays,
       showUndated: showUndated,
+      showFiltered: showFiltered,
     ),
   );
 }

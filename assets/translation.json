@@ -2234,7 +2234,12 @@
     "Works without a date": "无日期的作品",
     "Expand all": "全部展开",
     "Collapse all": "全部收起",
-    "All @n authors are searched on the selected source, then merged into one list sorted by upload date.": "将在所选源上并发检索全部 @n 位画师，再合并成一个按上传日期排序的列表。"
+    "All @n authors are searched on the selected source, then merged into one list sorted by upload date.": "将在所选源上并发检索全部 @n 位画师，再合并成一个按上传日期排序的列表。",
+    "1 month": "1 个月",
+    "@n months": "@n 个月",
+    "Show filtered out works": "显示已过滤的作品",
+    "Filtered out": "已过滤的作品",
+    "Result limit reached": "已达结果上限"
   },
   "zh_TW": {
     "Incomplete chapter list": "章節目錄不完整，已保留上次追更記錄",
@@ -4471,6 +4476,11 @@
     "Works without a date": "無日期的作品",
     "Expand all": "全部展開",
     "Collapse all": "全部收起",
-    "All @n authors are searched on the selected source, then merged into one list sorted by upload date.": "將在所選源上並發檢索全部 @n 位畫師，再合併成一個按上傳日期排序的清單。"
+    "All @n authors are searched on the selected source, then merged into one list sorted by upload date.": "將在所選源上並發檢索全部 @n 位畫師，再合併成一個按上傳日期排序的清單。",
+    "1 month": "1 個月",
+    "@n months": "@n 個月",
+    "Show filtered out works": "顯示已過濾的作品",
+    "Filtered out": "已過濾的作品",
+    "Result limit reached": "已達結果上限"
   }
 }
