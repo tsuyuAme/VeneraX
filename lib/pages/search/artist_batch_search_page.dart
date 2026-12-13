@@ -833,11 +833,6 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
                         for (final s in candidates)
                           ChoiceChip(
                             label: Text(s.name),
-                            // Set on the widget as well as the app theme: a
-                            // padded tap target adds 8dp above and below every
-                            // chip, which reads as a huge gap between wrapped
-                            // rows. The widget value always wins, so this holds
-                            // even if a caller rebuilds the theme.
                             materialTapTargetSize:
                                 MaterialTapTargetSize.shrinkWrap,
                             visualDensity: VisualDensity.compact,

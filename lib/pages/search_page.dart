@@ -663,8 +663,6 @@ class _SearchHistoryState extends State<_SearchHistory> {
                   for (final text in visible)
                     InputChip(
                       label: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      // Chip-level values beat the app theme, so a wrapped row
-                      // keeps its 6dp gap even if a host rebuilds the theme.
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       visualDensity: VisualDensity.compact,
                       onPressed: () => widget.search(text),
