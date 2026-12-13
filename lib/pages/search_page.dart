@@ -271,8 +271,8 @@ class _SearchPageState extends State<SearchPage> {
               ),
             ),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 6,
+              runSpacing: 4,
               children: sources.map((e) {
                 return OptionChip(
                   text: e.name,
@@ -525,8 +525,8 @@ class SearchOptionWidget extends StatelessWidget {
         ),
         if (option.type == 'select')
           Wrap(
-            runSpacing: 8,
-            spacing: 8,
+            runSpacing: 4,
+            spacing: 6,
             children: option.options.entries.map((e) {
               return OptionChip(
                 text: e.value.ts(sourceKey),
@@ -539,8 +539,8 @@ class SearchOptionWidget extends StatelessWidget {
           ),
         if (option.type == 'multi-select')
           Wrap(
-            runSpacing: 8,
-            spacing: 8,
+            runSpacing: 4,
+            spacing: 6,
             children: option.options.entries.map((e) {
               return OptionChip(
                 text: e.value.ts(sourceKey),
@@ -657,8 +657,8 @@ class _SearchHistoryState extends State<_SearchHistory> {
             ),
             if (_expanded) ...[
               Wrap(
-                spacing: 8,
-                runSpacing: 6,
+                spacing: 6,
+                runSpacing: 4,
                 children: [
                   for (final text in visible)
                     InputChip(

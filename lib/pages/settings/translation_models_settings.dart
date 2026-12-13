@@ -689,6 +689,7 @@ class _TranslationModelsPageState extends State<TranslationModelsPage> {
               .tl,
       details: [
         Wrap(
+          runSpacing: 4,
           spacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [

@@ -406,8 +406,8 @@ class _LlmProviderEditorState extends State<_LlmProviderEditor> {
               Text("Service type".tl, style: ts.s14),
               const SizedBox(height: 8),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 6,
+                runSpacing: 4,
                 children: [
                   for (final kind in LlmProviderKind.values)
                     ChoiceChip(

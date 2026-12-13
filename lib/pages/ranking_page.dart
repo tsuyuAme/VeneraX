@@ -94,8 +94,8 @@ class _RankingPageState extends State<RankingPage> {
   Widget buildOptions() {
     List<Widget> children = [];
     children.add(Wrap(
-      spacing: 8,
-      runSpacing: 8,
+      spacing: 6,
+      runSpacing: 4,
       children: [
         for (var option in options.entries)
           buildOptionItem(option.value.tl, option.key, context)

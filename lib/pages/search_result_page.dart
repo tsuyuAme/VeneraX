@@ -553,8 +553,8 @@ class _SearchSettingsDialogState extends State<_SearchSettingsDialog> {
             title: Text("Search in".tl),
           ),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: 6,
+            runSpacing: 4,
             children: sources.map((e) {
               return OptionChip(
                 text: e.name.tl,

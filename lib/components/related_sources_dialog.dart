@@ -261,8 +261,8 @@ Future<void> showRelatedSourcesDialog(BuildContext context, Comic comic) {
           constraints: const BoxConstraints(maxHeight: 116),
           child: SingleChildScrollView(
             child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 6,
+              runSpacing: 4,
               children: [
                 for (final source in searchableSources)
                   _StableSourceFilterChip(
@@ -808,7 +808,7 @@ void _showRelatedComicPreview({
                         const SizedBox(height: 8),
                         Wrap(
                           spacing: 6,
-                          runSpacing: 6,
+                          runSpacing: 4,
                           children: [
                             for (final tag in tags.take(8))
                               Chip(

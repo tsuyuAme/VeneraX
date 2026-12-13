@@ -84,8 +84,8 @@ void showBlockDialog({
                 Text(title, style: ts.s12.bold),
                 const SizedBox(height: 8),
                 Wrap(
-                  runSpacing: 8,
-                  spacing: 8,
+                  runSpacing: 4,
+                  spacing: 6,
                   children: [
                     for (var item in items)
                       OptionChip(

@@ -827,8 +827,8 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
                     Text('Source'.tl, style: Theme.of(ctx).textTheme.titleSmall),
                     const SizedBox(height: 8),
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
+                      spacing: 6,
+                      runSpacing: 4,
                       children: [
                         for (final s in candidates)
                           ChoiceChip(
@@ -856,8 +856,8 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
                     ),
                     const SizedBox(height: 8),
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
+                      spacing: 6,
+                      runSpacing: 4,
                       children: [
                         for (final days in _kRangeOptions)
                           ChoiceChip(

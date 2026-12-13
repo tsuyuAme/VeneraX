@@ -66,8 +66,8 @@ class _ArtistFavoritesHomeSectionState
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
             child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 6,
+              runSpacing: 4,
               children: [
                 for (final name in _preview)
                   ActionChip(

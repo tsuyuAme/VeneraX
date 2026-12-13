@@ -1647,8 +1647,8 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
 
     Widget buildWrap({required List<Widget> children}) {
       return Wrap(
-        runSpacing: 8,
-        spacing: 8,
+        runSpacing: 4,
+        spacing: 6,
         children: children,
       ).paddingHorizontal(16).paddingBottom(8);
     }

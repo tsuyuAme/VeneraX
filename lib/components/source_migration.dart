@@ -765,8 +765,8 @@ class _SourceSelector extends StatelessWidget {
         ).toAlign(Alignment.centerLeft),
         const SizedBox(height: 8),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: 6,
+          runSpacing: 4,
           children: [
             for (final source in otherSources)
               _StableMigrationSourceFilterChip(

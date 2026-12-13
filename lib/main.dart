@@ -320,6 +320,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     // is generous once a CJK label wraps onto a second line. Only the height is
     // changed — the rest of labelLarge (family, weight, colour) is kept so the
     // label still matches the surrounding text.
+    //
+    // Convention for every Wrap that holds chips / boxed tags: spacing 6,
+    // runSpacing 4. A row of boxes needs less air between rows than between
+    // columns because the box borders already separate them, and any Wrap that
+    // keeps 8/8 reads as a loose, desktop-sized list on a phone.
     final labelLarge = theme.textTheme.labelLarge;
     return theme.copyWith(
       chipTheme: theme.chipTheme.copyWith(
