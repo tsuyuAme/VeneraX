@@ -20,6 +20,9 @@ class ComicDescription extends StatelessWidget {
     this.showDescription = true,
     this.onTapAuthor,
     this.onTapTag,
+    this.onAuthorOrTagMenu,
+    this.onToggleFollowAuthor,
+    this.isAuthorFollowed,
     this.enableLongPressCopy = false,
   });
 
@@ -43,6 +46,17 @@ class ComicDescription extends StatelessWidget {
   final void Function(String author, String? namespace)? onTapAuthor;
   final void Function(String tag, String namespace)? onTapTag;
 
+  /// Long-press / right-click for author or tag (favorite, copy, …).
+  final void Function(String value, String? namespace, BuildContext ctx)?
+      onAuthorOrTagMenu;
+
+  /// Tap on the heart next to an author chip: follow / unfollow the artist.
+  /// When null, no heart is rendered.
+  final void Function(String author, String? namespace)? onToggleFollowAuthor;
+
+  /// Whether the author is currently followed (drives the heart icon state).
+  final bool Function(String author, String? namespace)? isAuthorFollowed;
+
   /// Whether long-pressing an info/tag value copies it to the clipboard.
   /// Enabled on the comic detail page; disabled on list tiles so a long press
   /// over the tag area triggers the tile's own context menu instead (issue #79).
@@ -54,6 +68,8 @@ class ComicDescription extends StatelessWidget {
   Widget build(BuildContext context) {
     final descriptionParts = _descriptionParts();
     final source = _clean(badge) ?? _derivedSource(descriptionParts);
+    // Prefer explicit comic/source update time only — never favorite-added date
+    // that FavoriteItem packs into description as "YYYY-MM-DD | source".
     final update = _clean(updateText) ?? _updateTextFromTags();
     final progress = _clean(progressText);
     final authorItems = _authorItems();
@@ -61,17 +77,26 @@ class ComicDescription extends StatelessWidget {
         ? null
         : authorItems.map((e) => e.label).join(", ");
     final languageItems = _languageItems();
+    final languageLabel = languageItems.isEmpty
+        ? null
+        : _tagText(languageItems);
     final tagItems = _tagItems();
     final tagText = _tagText(tagItems);
     final status = _clean(statusText) ?? _statusText();
-    final pages = _clean(pagesText) ?? _pagesText();
+    final isDetail = onTapTag != null;
+    // Pages: detail only (list omits them so tags keep room). Prefer the
+    // explicit [pagesText] from ComicDetails.maxPage; fall back to pages: tags.
+    final pages = isDetail
+        ? (_clean(pagesText) ?? _pagesText())
+        : null;
     final fallbackDescription = _fallbackDescription(
       update,
       progress,
       source,
       descriptionParts,
     );
-    final rows = <Widget>[
+
+    final bodyRows = <Widget>[
       if (authors != null && onTapAuthor != null)
         _actionRow(
           context,
@@ -81,6 +106,36 @@ class ComicDescription extends StatelessWidget {
                 (item) => _InfoAction(
                   text: item.label,
                   onTap: () => onTapAuthor!(item.value, item.namespace),
+                  leading: onToggleFollowAuthor == null
+                      ? null
+                      : GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => onToggleFollowAuthor!(
+                            item.value,
+                            item.namespace,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 3),
+                            child: Icon(
+                              (isAuthorFollowed?.call(
+                                        item.value,
+                                        item.namespace,
+                                      ) ??
+                                      false)
+                                  ? Icons.favorite
+                                  : Icons.favorite_border,
+                              size: 13,
+                              color: Colors.pinkAccent,
+                            ),
+                          ),
+                        ),
+                  onMenu: onAuthorOrTagMenu == null
+                      ? null
+                      : (ctx) => onAuthorOrTagMenu!(
+                            item.value,
+                            item.namespace,
+                            ctx,
+                          ),
                 ),
               )
               .toList(),
@@ -88,35 +143,8 @@ class ComicDescription extends StatelessWidget {
         )
       else if (authors != null)
         _infoRow(context, "Authors".tl, authors, Colors.lightBlue),
-      // Ahead of update/source/tags on purpose: only the first few rows survive
-      // the height budget below, and page count is what a reader filters on.
-      if (pages != null) _infoRow(context, "Pages".tl, pages, Colors.teal),
-      // High in the list for the same reason: a fixed-height tile draws only
-      // its first few rows, and language is worth a slot there (issue #288).
-      if (languageItems.isNotEmpty && onTapTag != null)
-        _actionRow(
-          context,
-          "Language".tl,
-          languageItems
-              .map(
-                (item) => _InfoAction(
-                  text: item.label,
-                  onTap: () => onTapTag!(item.value, item.namespace ?? ''),
-                ),
-              )
-              .toList(),
-          Colors.indigo,
-        )
-      else if (languageItems.isNotEmpty)
-        _infoRow(
-          context,
-          "Language".tl,
-          _tagText(languageItems)!,
-          Colors.indigo,
-        ),
-      if (update != null) _infoRow(context, "Update".tl, update, Colors.cyan),
       if (source != null) _infoRow(context, "Source".tl, source, Colors.cyan),
-      if (tagItems.isNotEmpty && onTapTag != null)
+      if (tagItems.isNotEmpty && isDetail)
         _actionRow(
           context,
           "Tags".tl,
@@ -125,22 +153,39 @@ class ComicDescription extends StatelessWidget {
                 (item) => _InfoAction(
                   text: item.label,
                   onTap: () => onTapTag!(item.value, item.namespace ?? ''),
+                  onMenu: onAuthorOrTagMenu == null
+                      ? null
+                      : (ctx) => onAuthorOrTagMenu!(
+                            item.value,
+                            item.namespace,
+                            ctx,
+                          ),
                 ),
               )
               .toList(),
           Colors.pinkAccent,
         )
       else if (tagText != null)
-        _infoRow(context, "Tags".tl, tagText, Colors.pinkAccent),
+        _WrappingRow(child: _tagsTextRow(context, tagText)),
+      // Detail: same labeled row style as Author / Source.
+      if (update != null && isDetail)
+        _infoRow(context, "Update Time".tl, update, Colors.teal),
+      if (pages != null)
+        _infoRow(context, "Pages".tl, pages, Colors.indigo),
       if (status != null) _infoRow(context, "Status".tl, status, Colors.purple),
       if (progress != null)
         _infoRow(context, "Progress".tl, progress, Colors.green),
-      if (showDescription && fallbackDescription != null)
+      if (isDetail && fallbackDescription != null)
         _infoRow(context, "Description".tl, fallbackDescription, Colors.orange),
     ];
 
+    // List only: time bottom-left, language bottom-right, pinned to tile bottom.
+    final footer =
+        isDetail ? null : _metaFooter(context, update, languageLabel);
+
     return LayoutBuilder(
       builder: (context, constraints) {
+        final hasFooter = footer != null;
         final trailing = showTitle ? titleTrailing : null;
         final defaultStyle = DefaultTextStyle.of(context).style;
         final textScaler = MediaQuery.textScalerOf(context);
@@ -176,7 +221,7 @@ class ComicDescription extends StatelessWidget {
             ? _rowHeight(context, [
                 authors,
                 pages,
-                _tagText(languageItems),
+                languageLabel,
                 update,
                 source,
                 tagText,
@@ -192,40 +237,51 @@ class ComicDescription extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           softWrap: true,
         );
-        final visibleRows = _visibleRowCount(
+        final rowSpans = _visibleRowSpans(
           constraints.maxHeight,
-          reservedHeight: titleHeight + (showRating ? 17 : 0),
+          reservedHeight:
+              titleHeight + (showRating ? 17 : 0) + (hasFooter ? 18 : 0),
           rowHeight: rowHeight,
-          totalRows: rows.length,
-          extraRows: languageItems.isEmpty ? 0 : 1,
+          rows: bodyRows,
         );
-        final content = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.start,
-          children: [
-            if (showTitle) ...[titleText, const SizedBox(height: 4)],
-            if (showRating) ...[
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: AlignmentDirectional.centerStart,
-                child: StarRating(value: rating!, size: 15),
-              ),
-              const SizedBox(height: 2),
-            ],
-            if (rows.isNotEmpty)
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final row in rows.take(visibleRows))
-                    if (constraints.hasBoundedHeight)
-                      SizedBox(height: rowHeight, child: row)
-                    else
-                      row,
-                ],
-              ),
+        final body = <Widget>[
+          if (showTitle) ...[titleText, const SizedBox(height: 4)],
+          if (showRating) ...[
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: StarRating(value: rating!, size: 15),
+            ),
+            const SizedBox(height: 2),
           ],
-        );
+          if (bodyRows.isNotEmpty)
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < rowSpans.length; i++)
+                  if (constraints.hasBoundedHeight)
+                    SizedBox(
+                      height: rowHeight * rowSpans[i],
+                      child: bodyRows[i],
+                    )
+                  else
+                    bodyRows[i],
+              ],
+            ),
+        ];
+        // A list tile pins its time/language footer to the bottom edge; the
+        // detail page has no footer and lets the column size to its content.
+        final content = hasFooter
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [...body, const Spacer(), footer!],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.start,
+                children: body,
+              );
         if (trailing == null) {
           return content;
         }
@@ -255,29 +311,124 @@ class ComicDescription extends StatelessWidget {
     );
   }
 
-  /// Rows the tile can draw. [extraRows] widens the cap for rows added after
-  /// these numbers were tuned, so the language row costs no existing one
-  /// (issue #288).
+  /// Tags as text: at most two lines, then ellipsis.
+  Widget _tagsTextRow(BuildContext context, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            height: 18,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              color: Colors.pinkAccent.toOpacity(0.18),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Center(
+              child: Text(
+                "Tags".tl,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: context.colorScheme.onSurface,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.25,
+                color: context.colorScheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Compact footer: time on the left, language on the right.
+  Widget? _metaFooter(
+    BuildContext context,
+    String? time,
+    String? language,
+  ) {
+    if (time == null && language == null) {
+      return null;
+    }
+    final style = TextStyle(
+      fontSize: 10,
+      height: 1.2,
+      color: context.colorScheme.onSurfaceVariant,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Text(
+              time ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.left,
+              style: style,
+            ),
+          ),
+          if (language != null)
+            Text(
+              language,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: style,
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// How many of [rows] fit, and how many line slots each of them takes.
   ///
-  /// An unbounded height means the host scrolls (the detail page) rather than
-  /// clipping, so every row is drawn there; only a fixed-height tile has to
-  /// choose.
-  int _visibleRowCount(
+  /// A row that may wrap (the tags text on a list tile) asks for two slots and
+  /// drops back to one when that is the only way to keep it visible; anything
+  /// that still does not fit is left out, which is what a fixed-height tile has
+  /// to do. The returned list is parallel to the rows that get drawn.
+  List<int> _visibleRowSpans(
     double maxHeight, {
     required double reservedHeight,
     required double rowHeight,
-    required int totalRows,
+    required List<Widget> rows,
     int extraRows = 0,
   }) {
-    if (maxHeight.isInfinite) {
-      return totalRows;
+    final spans = [for (final row in rows) _rowSpan(row)];
+    if (maxHeight.isInfinite || rowHeight <= 0) {
+      return spans;
     }
-    final count = ((maxHeight - reservedHeight) / rowHeight).floor();
-    return count.clamp(0, math.min(totalRows, 5 + extraRows));
+    final capacity = math.min(
+      ((maxHeight - reservedHeight) / rowHeight).floor(),
+      5 + extraRows,
+    );
+    var used = 0;
+    for (var i = 0; i < spans.length; i++) {
+      if (used + spans[i] > capacity && spans[i] > 1) spans[i] = 1;
+      if (used + spans[i] > capacity) return spans.sublist(0, i);
+      used += spans[i];
+    }
+    return spans;
   }
 
+  /// Line slots a body row occupies. Only the tags text wraps.
+  int _rowSpan(Widget row) => row is _WrappingRow ? row.lines : 1;
+
   double _rowHeight(BuildContext context, List<String?> values) {
-    // Measure the actual scripts and scaled font, including fallback fonts.
     final painter = TextPainter(
       text: TextSpan(
         style: DefaultTextStyle.of(context).style,
@@ -379,8 +530,9 @@ class ComicDescription extends StatelessWidget {
     BuildContext context,
     String label,
     List<_InfoAction> actions,
-    Color color,
-  ) {
+    Color color, {
+    int? maxLines,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 3),
       child: Row(
@@ -407,35 +559,53 @@ class ComicDescription extends StatelessWidget {
           const SizedBox(width: 6),
           Expanded(
             child: Wrap(
-              spacing: 0,
-              runSpacing: 2,
-              children: [
-                for (var i = 0; i < actions.length; i++) ...[
-                  InkWell(
-                    borderRadius: BorderRadius.circular(4),
-                    onTap: actions[i].onTap,
-                    onLongPress: enableLongPressCopy
-                        ? () => _copy(context, actions[i].text)
-                        : null,
-                    child: Text(
-                      actions[i].text,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: context.colorScheme.primary,
-                      ),
-                    ).paddingHorizontal(2),
-                  ),
-                  if (i != actions.length - 1)
-                    Text(
-                      " / ",
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: context.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                ],
-              ],
-            ),
+                    spacing: 0,
+                    runSpacing: 2,
+                    children: [
+                      for (var i = 0; i < actions.length; i++) ...[
+                        Builder(
+                          builder: (chipCtx) {
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(4),
+                              onTap: actions[i].onTap,
+                              onLongPress: () {
+                                if (actions[i].onMenu != null) {
+                                  actions[i].onMenu!(chipCtx);
+                                } else if (enableLongPressCopy) {
+                                  _copy(context, actions[i].text);
+                                }
+                              },
+                              onSecondaryTap: actions[i].onMenu == null
+                                  ? null
+                                  : () => actions[i].onMenu!(chipCtx),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (actions[i].leading != null)
+                                    actions[i].leading!,
+                                  Text(
+                                    actions[i].text,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: context.colorScheme.primary,
+                                    ),
+                                  ).paddingHorizontal(2),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                        if (i != actions.length - 1)
+                          Text(
+                            " / ",
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: context.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
+                    ],
+                  )
           ),
         ],
       ),
@@ -734,6 +904,21 @@ class ComicDescription extends StatelessWidget {
   }
 }
 
+/// Marks a body row that is allowed to wrap onto more than one line.
+///
+/// Body rows are drawn into fixed-height slots so the tile can decide how many
+/// of them fit; the tags text is the one row that reads badly on a single line
+/// and asks for two slots instead.
+class _WrappingRow extends StatelessWidget {
+  const _WrappingRow({required this.child, this.lines = 2});
+
+  final Widget child;
+  final int lines;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
 class _DescriptionTag {
   const _DescriptionTag({
     required this.value,
@@ -747,8 +932,15 @@ class _DescriptionTag {
 }
 
 class _InfoAction {
-  const _InfoAction({required this.text, required this.onTap});
+  const _InfoAction({
+    required this.text,
+    required this.onTap,
+    this.onMenu,
+    this.leading,
+  });
 
   final String text;
   final VoidCallback onTap;
+  final void Function(BuildContext ctx)? onMenu;
+  final Widget? leading;
 }

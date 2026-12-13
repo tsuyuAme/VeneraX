@@ -277,7 +277,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       brightness: brightness,
       tones: FlexTones.vividBackground(brightness),
     );
-    return ThemeData(
+    final theme = ThemeData(
       colorScheme: colors,
       dialogTheme: DialogThemeData(
         elevation: 0,
@@ -304,6 +304,29 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               },
             )
           : null,
+    );
+    // Chips are the app's standard "boxed tag" (sources, tags, search options).
+    // Material reserves a 48dp touch target around a chip that is only ~32dp
+    // tall, and that invisible band is what made a wrapped row of chips look
+    // like it had huge line spacing: two rows sat 48 + runSpacing apart while
+    // the visible boxes were 32. Desktop's compact visual density shaved a
+    // couple of pixels off and wide windows often never wrapped at all, which
+    // is why it only stood out on phones. Shrinking the target to the visual
+    // size leaves just the Wrap's own runSpacing between rows, and it also
+    // stops chips from overflowing fixed-height rows such as the diagnostics
+    // filter bar.
+    //
+    // The label height is tightened for the same reason: M3's 1.43 multiplier
+    // is generous once a CJK label wraps onto a second line. Only the height is
+    // changed — the rest of labelLarge (family, weight, colour) is kept so the
+    // label still matches the surrounding text.
+    final labelLarge = theme.textTheme.labelLarge;
+    return theme.copyWith(
+      chipTheme: theme.chipTheme.copyWith(
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+        labelStyle: labelLarge?.copyWith(height: 1.25),
+      ),
     );
   }
 

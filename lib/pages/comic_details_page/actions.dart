@@ -84,9 +84,10 @@ abstract mixin class _ComicPageActions {
       rawTags.addAll(e.value.map((tag) => '${e.key}:$tag'));
     }
     final buckets = splitFavoriteTags(rawTags);
-    final author = buckets.authors.isNotEmpty
-        ? buckets.authors.join(', ')
-        : (comic.subTitle ?? comic.uploader ?? '');
+    // Author comes from real author/artist tags only. No subtitle/uploader
+    // fallback: an empty author keeps the tile's author row hidden instead
+    // of storing a wrong name (e.g. the Japanese title on E-Hentai).
+    final author = buckets.authors.join(', ');
     return FavoriteItem(
       id: comic.id,
       name: comic.title,
@@ -661,7 +662,76 @@ abstract mixin class _ComicPageActions {
     update();
   }
 
-  void onTapTag(String tag, String namespace) {
+  
+  /// Whether this comic's author (any binding) is followed.
+  bool isFollowingAuthor(String author, String? namespace) {
+    return SearchShortcutManager.instance.isAuthorFollowed(author);
+  }
+
+  /// Follow / unfollow the artist from the author chip's heart.
+  /// Following opens the name-selection dialog (romanized vs translated name);
+  /// unfollowing removes every binding of this artist.
+  Future<void> toggleFollowAuthor(String author, String? namespace) async {
+    final source = comicSource;
+    if (source == null) return;
+    final ns = (namespace == null || namespace.trim().isEmpty)
+        ? 'author'
+        : namespace;
+    final manager = SearchShortcutManager.instance;
+    if (manager.isAuthorFollowed(author)) {
+      manager.toggleAuthor(sourceKey: source.key, name: author, namespace: ns);
+      App.rootContext.showMessage(message: 'Artist unfollowed'.tl);
+      update();
+      return;
+    }
+    final draft = SearchShortcut.author(
+      sourceKey: source.key,
+      tag: author,
+      namespace: ns,
+      avatar: comic.cover.isEmpty ? null : comic.cover,
+    );
+    final ctx = App.mainNavigatorKey?.currentContext;
+    if (ctx == null) return;
+    await showFavoriteAuthorDialog(context: ctx, draft: draft);
+    update();
+  }
+
+  void onLongPressTag(String tag, String namespace, BuildContext tagContext) {
+    final renderBox = tagContext.findRenderObject() as RenderBox?;
+    if (renderBox == null) return;
+    final offset = renderBox.localToGlobal(Offset.zero);
+    final source = comicSource;
+    final canSearch = source?.handleClickTagEvent != null ||
+        source?.searchPageData != null;
+    SearchShortcut? shortcut;
+    if (source != null && canSearch) {
+      final isAuthor = isAuthorNamespace(namespace);
+      shortcut = isAuthor
+          ? SearchShortcut.author(
+              sourceKey: source.key,
+              tag: tag,
+              namespace: namespace,
+              avatar: comic.cover.isEmpty ? null : comic.cover,
+            )
+          : SearchShortcut(
+              kind: SearchShortcutKind.tag,
+              sourceKey: source.key,
+              namespace: namespace,
+              value: tag,
+            );
+    }
+    showSearchShortcutMenu(
+      context: tagContext,
+      location: Offset(
+        offset.dx + renderBox.size.width / 2 - 121,
+        offset.dy + renderBox.size.height - 8,
+      ),
+      copyText: tag,
+      shortcut: shortcut,
+    );
+  }
+
+void onTapTag(String tag, String namespace) {
     final source = comicSource;
     var target = source?.handleClickTagEvent?.call(namespace, tag);
     var context = App.mainNavigatorKey!.currentContext!;
