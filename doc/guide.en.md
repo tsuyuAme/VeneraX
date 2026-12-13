@@ -1,5 +1,9 @@
 # VeneraX Guide
 
+🛑 **VeneraX currently has no official website**
+
+Beware of fake sites. **Only official source:** [Releases](https://github.com/Kyosee/VeneraX/releases)
+
 This document covers the setup steps and controls for each feature. If a setting is hard to find, use the search box at the top of the settings page.
 
 ## Contents
@@ -16,7 +20,9 @@ This document covers the setup steps and controls for each feature. If a setting
   - [Adjusting results](#adjusting-results)
   - [Performance and usage](#performance-and-usage)
   - [Things to know](#things-to-know)
+- [Import local comics](#import-local-comics)
 - [Comic cache directory](#comic-cache-directory)
+- [Favorite folders](#favorite-folders)
 - [Collections](#collections)
   - [Creating](#creating)
   - [Chapter layout](#chapter-layout)
@@ -32,7 +38,7 @@ Open Settings: wide windows show categories on the left and their contents on th
 
 | Category | Main options |
 | --- | --- |
-| Appearance & layout | Theme and language; "Layout and navigation" contains Home Page Layout, the image favorites tab, and app icons and transitions on supported platforms |
+| Appearance & layout | Theme and language; the "Layout and navigation" group appears directly on this page with Home Page Layout, Image Favorites Tabs, and app icons and predictive back animation on supported platforms |
 | Reading settings | Reading mode; "Page layout", "Auto turning & preload", "Gesture settings", "Display settings", "Image processing / enhancement", "Favorites settings" and "E-ink screen" |
 | AI Translation | Languages, performance mode, providers, models and prompt; "Advanced translation settings" and "Help & cleanup" |
 | Library & favorites | Favorite actions, follow updates, sorting and new favorite position, and invalid favorite cleanup |
@@ -41,7 +47,9 @@ Open Settings: wide windows show categories on the left and their contents on th
 | Sync & backup | WebDAV, sync mode and backup retention; "Sync preferences", "Import, export & history" and the WebDAV comic library |
 | Network | Proxy and DNS overrides; download options are under "Downloads & storage" |
 | Privacy & device | App lock, background behavior, and window, tray and keyboard shortcut options on supported platforms |
-| About & help | App updates and the guide; logs and debugging tools are under "Diagnostics" |
+| About & help | Check for updates, Changelog and Guide; app logs and debugging tools are under "Diagnostics & debugging" |
+
+Open **Settings → About & help → Version and updates → Changelog** to see what changed in the installed version. Select the version at the top to read notes for earlier stable releases, even offline. The link in the top right opens all releases on GitHub and requires an internet connection.
 
 While reading on desktop, press `F8` to turn AI translation on or off for the current comic and compare it with the original. Change or clear the binding in "Privacy & device → Keyboard shortcuts → Toggle AI translation". If you previously assigned `F8` to another action, that binding is preserved; choose another key for translation. When setup is incomplete, enabling translation follows your existing translation-guide preference.
 
@@ -168,7 +176,7 @@ The function receives an object containing:
 | `texts` | An array of input strings, possibly from one or several pages |
 | `sourceLang` | Source language code, such as `en`, `ja` or `zh`. `auto` means the app has not determined the language yet; your script or service must detect it, or map it to the API's auto-detection parameter |
 | `targetLang` | Target language code, such as `zh`, `zh-TW` or `en`, or the code of a custom target language; map language codes as required by your service |
-| `glossary` | This comic's existing glossary as `{source: translation}`. The script must pass it to the service or apply it itself to keep names consistent |
+| `glossary` | Up to 80 terms from this comic's glossary that match the current request's original text, as `{source: translation}`. The same selection rules apply to built-in AI translation. The script must pass them to the service or apply them itself to keep names consistent |
 | `provider` | The provider dialog's `{url, key, model}`, all strings. The app does not append URL paths or add authentication headers for your script |
 
 Return `{texts: [...], glossary: {...}}`, with `glossary` optional, or return a plain array of strings. There must be exactly one string per input, in the same order. Glossary keys and values must also be strings; returned terms are used in later translations of the comic. Entries that are too long or resemble sentences, URLs or numbers are filtered out. Return a JavaScript object or array directly, without wrapping the result in `JSON.stringify`.
@@ -237,14 +245,97 @@ Pages are then translated as they are reached, showing the original until each f
 
 Long-press the "Pre-translate" button on the detail page to open:
 
-- **Glossary**: review and correct the names and proper nouns learned for this comic. Later translations follow the corrections.
-- **Re-translate**: clear this comic's translations and glossary, then translate again.
+- **Glossary**: review, correct, import or share names and proper nouns for later translations. Enable AI translation for the comic to use it; running pre-translation first is unnecessary. The public Google Translate service does not use glossaries.
+- **Re-translate**: clear translations for the selected languages and text scope, then translate again. The glossary and its sharing links are kept.
 
 Other options:
 
 - To redo one page: long-press the original/translated image toggle in the reader's top bar, or open the top-bar "…" menu, then choose "Re-translate this page". Both original and translated views support this action. If several images share the screen, select the image before confirming the request. Only the selected page is replaced.
 - To redo only some chapters: select them in the chapter picker and use "Re-translate selected".
 - If the original lettering leaves smudges, open Settings → AI Translation → Advanced translation settings → Text removal. Smart erase uses nearby pixels to restore the background and screentone. Color patch fills the original strokes with a nearby background color.
+
+#### Importing and sharing a glossary
+
+Each independent or shared glossary can store up to **10,000 terms**. The editor shows the current count and limit, supports searches by source term or translation, and loads long lists as you scroll.
+
+Open **Glossary**, tap the import button in the top bar, and choose **From another comic** or **From a file**. The list shows each comic's cover, title, source, identifier, and **AI translation on** or **AI translation off · glossary kept** status. Search by title, source or identifier. A placeholder appears if the cover cannot load.
+
+The import list offers every eligible nonempty glossary; the source comic does not need an active pre-translation task. Terms kept after turning AI translation off or deleting translated pages are still available to import. **Translation Library** shows saved translations for each comic's current source language, target language and text scope, together with comics that have AI translation enabled, grouped into translated and untranslated sections. The two lists can therefore differ.
+
+Expand **How to import** in the import dialog for an explanation of merging, replacement, conflicting translations, independent copies, sharing, and updating a shared glossary from a file. Before importing, check the preview's new, conflicting, removed and total terms, invalid entries, and affected comics. Expand **Terms after import** to scroll through all final terms. Your existing data stays unchanged until you confirm. Saved page translations use the new terms only after retranslation.
+
+If background translation changes a relevant glossary while the import is being confirmed, the import stops and asks you to review the preview again. Check the updated contents and confirm again to avoid overwriting newly learned terms.
+
+| Option | Effect |
+| --- | --- |
+| Merge terms | Keep existing terms and add new ones. If one source term has different translations, choose **Keep current translations** or **Use imported translations** |
+| Replace terms | Replace the destination glossary's terms with the imported terms. The preview counts terms that will be removed |
+| Independent copy | Make a separate copy for this comic. Later edits are independent. If the comic already shares a glossary, it leaves that shared glossary |
+| Share one glossary | Link this comic to the source comic's glossary. Edits, automatic learning, deletion, blocking and unblocking affect linked comics. This import's merge or replacement can also affect other comics already linked to the source |
+| Update shared glossary | When importing a file into an already shared glossary, update the shared contents. Choose **Independent copy** to change only this comic instead |
+
+Sharing requires the same target language and no conflict between explicitly selected source languages. Automatic source-language detection can be paired with an explicit source language. Language information supplied in a file is checked too; incompatible languages prevent updating a shared glossary. An independent copy shows a language warning and can still be imported after you check its translations.
+
+The shared glossary keeps its explicitly selected or detected source language. Until automatic detection identifies a comic's language, its shared terms are not sent to the translation service. Use and learning start once the language is known to match.
+
+If translation languages become incompatible after sharing is established, that comic stops using, learning and manually editing the shared glossary. Restore compatible language settings, or detach the glossary and maintain a separate copy.
+
+The top of a shared glossary lists its comics. **More → Detach shared glossary** keeps a copy of the terms and blocked terms for this comic and leaves the others unchanged. **More → Clear glossary** lists affected comics and asks for confirmation; it removes terms while keeping blocked terms and saved page translations.
+
+Importing or editing terms does not automatically change saved page translations. New translations use the current glossary; retranslate the relevant pages or chapters to update older results. Retranslating the whole comic or deleting its translation results also keeps the glossary.
+
+Each actual AI request, whether for one page or a group of pages, sends only terms matching that request's original text, up to **80 terms**. Longer terms take priority; among terms of the same length, more frequent matches come first. Unmatched terms and matches outside the selection stay saved in full. Custom translation scripts receive the same filtered `glossary`; public Google Translate does not use it.
+
+Matching handles case differences and equivalent Unicode forms such as fullwidth characters (NFKC), and ignores whitespace between Chinese, Japanese or Korean characters. Latin and similar alphabetic text uses word boundaries to avoid matching a short term inside a longer word. Each OCR text block is matched separately; text is not joined across blocks to form a term.
+
+#### External file formats and export
+
+Import UTF-8 `.json`, `.csv`, `.tsv` or `.txt` files, with or without a UTF-8 BOM. The file limit is **2 MiB (2,097,152 bytes)**. Each independent or shared glossary holds at most **10,000 terms**, with at most **16 characters** in each source term and translation. Empty entries, sentence-like text, URLs, control characters and numeric-only source terms are marked invalid and skipped in the preview. If the resulting glossary exceeds 10,000 terms, reduce the entries first; the import does not silently truncate them.
+
+JSON accepts a simple object such as `{"まひろ":"真寻","みはり":"美波里"}`, or the versioned format below with optional language fields. `version` must be the integer `1`, and every key and value in `terms` must be a string. Omit an optional language field entirely when it is unknown.
+
+```json
+{
+  "version": 1,
+  "sourceLang": "ja",
+  "targetLang": "zh",
+  "terms": {
+    "まひろ": "真寻",
+    "みはり": "美波里"
+  }
+}
+```
+
+CSV requires the `source,translation` header and exactly two columns per row. Double quotes can wrap fields; write a literal double quote as two double quotes.
+
+```csv
+source,translation
+まひろ,真寻
+みはり,美波里
+```
+
+TSV uses the same two header names, separated by a real Tab character. Each pair in this example is separated by a Tab.
+
+```text
+source	translation
+まひろ	真寻
+みはり	美波里
+```
+
+TXT has no header. Put one `source=translation` or `source<Tab>translation` pair on each line; `<Tab>` means a real Tab character, not those five characters. Blank lines are ignored. With equals signs, the first equals sign separates the source from its translation.
+
+```text
+まひろ = 真寻
+みはり = 美波里
+```
+
+Identical repeated pairs in a file are deduplicated. If the same source term has different translations within the file, correct the file before importing. Conflicts between the file and your existing glossary follow the choice in the import dialog.
+
+**More → Glossary file formats** provides copyable examples. **More → Export glossary** exports any of these four formats. JSON includes the glossary's translation languages; CSV, TSV and TXT contain terms only, and TXT exports use Tabs. External exports omit blocked terms and sharing links; full backups preserve them.
+
+A translation package for selected comics includes only those comics. Sharing is preserved between selected members of a group when at least two are selected. Selecting just one exports an independent copy, without links to unselected comics.
+
+Older versions still limit each glossary to 80 terms and may truncate larger glossaries restored after a downgrade. Keep a backup from the newer version before downgrading.
 
 <!--anchor:translation-performance-->
 ### Performance and usage
@@ -278,6 +369,12 @@ Two things must stay in the prompt or the feature stops working. First, ask the 
 - VeneraX uses Manga OCR for horizontal and vertical Japanese manga text. The initial download includes an encoder, a decoder and a vocabulary, totaling about 460 MB.
 - Inference is CPU-only, so pre-translating on mobile causes noticeable heat and battery drain. Run it while charging.
 
+## Import local comics
+
+Open **Local → Import**. For a series with one PDF per volume, choose **Import folder** and select the folder that directly contains the PDFs, or choose **Import files** and select a ZIP containing them. Each PDF becomes a separate comic named after the file. Pages are converted to images in the local comics directory. Conversion needs extra space. Password-protected PDFs are unsupported.
+
+On iPhone and iPad, **Import files** also lets you select multiple PDFs or comic archives at once. Try this if the system picker does not return the selected folder. If some files fail, successfully imported comics stay in your library.
+
 <!--anchor:cache-directory-->
 ## Comic cache directory
 
@@ -297,6 +394,15 @@ Enter the parent directory; the app appends `venera-cache/cache`, so do not appe
 - **Startup fallback**: if the custom path is unavailable at startup, the app shows an error and uses the default cache directory for that session. The saved custom path is kept. Fix the path or permissions and restart to try it again.
 - **Image cache only**: downloaded comics, translation recognition models and other app data are not moved. Downloaded comics have a separate local comic storage path setting.
 - **Device-local setting**: cache paths do not sync between devices; configure each device separately.
+
+<!--anchor:favorite-folders-->
+## Favorite folders
+
+When creating a folder, "Parent folder" determines its level. "None (top-level folder)" means it is not inside another folder; it does not determine its position in the list.
+
+"Folder position" defaults to "First at this level"; you can also choose "Last at this level". When creating from local favorites, "After ‘folder name’" is available if the selected folder has the same parent. The new folder appears after that folder and all its subfolders. Changing the parent resets this choice to "First at this level" if the reference folder is no longer at the same level.
+
+"New Subfolder" uses the corresponding folder as its parent. "Import from file" in the creation dialog also uses the selected parent and position. Existing folders keep their relative order, and their comics are unchanged.
 
 <!--anchor:collections-->
 ## Collections
@@ -330,7 +436,7 @@ Either can be changed at any time; read progress and downloaded chapters are una
 <!--anchor:collection-edit-->
 ### Editing
 
-Collections appear in the "Collections" card on the home page, hidden while none exist. To move or hide it: Settings → Appearance & layout → Layout and navigation → Home Page Layout.
+Collections appear in the "Collections" card on the home page, hidden while none exist. To move or hide it: Settings → Appearance & layout → Home Page Layout, in the page's "Layout and navigation" group.
 
 From the collections page, menu → "Edit":
 

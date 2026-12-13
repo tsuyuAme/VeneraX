@@ -62,6 +62,8 @@ class ComicDescription extends StatelessWidget {
   /// over the tag area triggers the tile's own context menu instead (issue #79).
   final bool enableLongPressCopy;
 
+  static const _trailingExtent = 48.0;
+
   @override
   Widget build(BuildContext context) {
     final descriptionParts = _descriptionParts();
@@ -184,6 +186,7 @@ class ComicDescription extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final hasFooter = footer != null;
+        final trailing = showTitle ? titleTrailing : null;
         final defaultStyle = DefaultTextStyle.of(context).style;
         final textScaler = MediaQuery.textScalerOf(context);
         final titleStyle = defaultStyle.merge(
@@ -191,7 +194,7 @@ class ComicDescription extends StatelessWidget {
         );
         final titleWidth = math.max(
           0.0,
-          constraints.maxWidth - (titleTrailing == null ? 0 : 48),
+          constraints.maxWidth - (trailing == null ? 0 : _trailingExtent),
         );
         final painter = TextPainter(
           text: TextSpan(text: title.trim(), style: titleStyle),
@@ -206,9 +209,11 @@ class ComicDescription extends StatelessWidget {
           painter.maxLines = --titleLines;
           painter.layout(maxWidth: titleWidth);
         }
-        final titleHeight = showTitle
-            ? math.max(painter.height, titleTrailing == null ? 0.0 : 48.0) + 4
-            : 0.0;
+        final titleHeight = showTitle ? painter.height + 4 : 0.0;
+        final firstLine = painter.computeLineMetrics().firstOrNull;
+        final titleLineCenter = firstLine == null
+            ? painter.preferredLineHeight / 2
+            : firstLine.baseline + (firstLine.descent - firstLine.ascent) / 2;
         painter.dispose();
         final showRating =
             rating != null && constraints.maxHeight >= titleHeight + 17;
@@ -240,19 +245,7 @@ class ComicDescription extends StatelessWidget {
           rows: bodyRows,
         );
         final body = <Widget>[
-          if (showTitle) ...[
-            if (titleTrailing == null)
-              titleText
-            else
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: titleText),
-                  SizedBox(width: 48, height: 48, child: titleTrailing!),
-                ],
-              ),
-            const SizedBox(height: 4),
-          ],
+          if (showTitle) ...[titleText, const SizedBox(height: 4)],
           if (showRating) ...[
             FittedBox(
               fit: BoxFit.scaleDown,
@@ -277,19 +270,41 @@ class ComicDescription extends StatelessWidget {
               ],
             ),
         ];
-        if (!hasFooter) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: body,
-          );
+        // A list tile pins its time/language footer to the bottom edge; the
+        // detail page has no footer and lets the column size to its content.
+        final content = hasFooter
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [...body, const Spacer(), footer!],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.start,
+                children: body,
+              );
+        if (trailing == null) {
+          return content;
         }
-        return Column(
+        // A column of its own: in the title's row the button made every title
+        // as tall as itself, and mobile tiles lost metadata rows to it.
+        return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ...body,
-            const Spacer(),
-            footer!,
+            Expanded(child: content),
+            SizedBox(
+              width: _trailingExtent,
+              height: _trailingExtent,
+              // Draw the icon on the title's first line; taps keep the full
+              // slot, which a translated hit area would cut at the top edge.
+              child: Transform.translate(
+                offset: Offset(
+                  0,
+                  math.min(0.0, titleLineCenter - _trailingExtent / 2),
+                ),
+                transformHitTests: false,
+                child: trailing,
+              ),
+            ),
           ],
         );
       },

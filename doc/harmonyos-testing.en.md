@@ -2,6 +2,11 @@
 
 [中文](harmonyos-testing.md) | English
 
+> [!CAUTION]
+> **VeneraX currently has no official website**
+>
+> Beware of fake sites. **Only official source:** [Releases](https://github.com/Kyosee/VeneraX/releases)
+
 From `3.0.2-beta.2` onward, HarmonyOS releases include one unsigned ARM64 HAP for phones and tablets. Sign it before installing it on a device.
 
 ## Contents

@@ -1,7 +1,7 @@
 part of 'comic_page.dart';
 
 class _ComicChapters extends StatelessWidget {
-  const _ComicChapters({this.history, required this.groupedMode});
+  const _ComicChapters({super.key, this.history, required this.groupedMode});
 
   final History? history;
 
@@ -474,7 +474,7 @@ class _GroupedComicChapters extends StatefulWidget {
 }
 
 class _GroupedComicChaptersState extends State<_GroupedComicChapters>
-    with SingleTickerProviderStateMixin, _ChapterSelectionMixin {
+    with TickerProviderStateMixin, _ChapterSelectionMixin {
   late _ComicPageState state;
 
   late bool reverse;

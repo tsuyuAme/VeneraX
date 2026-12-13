@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check Issue automation
-        run: node --test .github/scripts/issue-triage.test.mjs .github/scripts/issue-timeout.test.mjs
+        run: node --test .github/scripts/issue-triage.test.mjs .github/scripts/issue-timeout.test.mjs .github/scripts/issue-tracking.test.mjs
       - name: Check AppImage packaging
         run: |
           python3 -m unittest discover -s debian -p 'test_*.py'
@@ -66,6 +66,8 @@ jobs:
           test/home_collection_cover_corners_test.dart
           test/home_comic_hero_test.dart
           test/comic_detail_cover_provider_test.dart
+          test/local_cover_routing_test.dart
+          test/error_presentation_test.dart
           test/comic_title_layout_test.dart
           test/comic_description_row_test.dart
           test/language_tag_display_test.dart
@@ -87,13 +89,33 @@ jobs:
           test/webdav_custom_covers_test.dart
           test/sync_skip_test.dart
           test/history_single_delete_test.dart
+          test/history_chapter_resolution_test.dart
+          test/history_chapter_persistence_test.dart
+          test/history_keep_visibility_test.dart
+          test/reader_history_resume_test.dart
+          test/translation_workspace_history_test.dart
+          test/local_comic_scanner_test.dart
+          test/local_history_synced_copy_test.dart
+          test/comic_details_cache_test.dart
           test/message_dialog_test.dart
           test/favorites_dialog_test.dart
+          test/favorite_folder_creation_test.dart
+          test/favorite_folder_nesting_test.dart
+          test/favorite_folder_tree_test.dart
+          test/favorites_page_layout_test.dart
           test/favorites_scroll_position_test.dart
           test/translation_guide_test.dart
+          test/glossary_file_test.dart
+          test/glossary_selection_test.dart
+          test/hf_tokenizer_test.dart
+          test/glossary_request_test.dart
+          test/comic_glossary_test.dart
+          test/glossary_service_test.dart
+          test/glossary_editor_test.dart
           test/reader_rotation_transition_test.dart
           test/reader_settings_search_test.dart
           test/reader_image_actions_test.dart
+          test/reader_empty_chapter_test.dart
           test/ocr_detector_preprocess_test.dart
           test/opencc_test.dart
           test/favorite_search_test.dart

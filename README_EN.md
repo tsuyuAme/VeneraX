@@ -13,6 +13,11 @@
 
 VeneraX is a free, open-source comic reader for multiple platforms, maintained and enhanced from Venera.
 
+> [!CAUTION]
+> **VeneraX currently has no official website**
+>
+> Beware of fake sites. **Only official source:** [Releases](https://github.com/Kyosee/VeneraX/releases)
+
 **[Download](#download--installation) · [Features](#new-features--improvements) · [Guide](doc/guide.en.md) · [Changelog](CHANGELOG_EN.md) · [Feedback](#feedback--contributions)**
 
 > **Original Project:** This project is forked from [venera-app/venera](https://github.com/venera-app/venera).
@@ -126,7 +131,7 @@ On desktop, step three shows “Features and access” without inactive permissi
 
 ### Changelog
 
-See the **[Changelog](CHANGELOG_EN.md)** for what each version added, changed and fixed. It updates automatically after every stable release. When the app finds a new version, the update dialog also shows what changed.
+Open **Settings → About & help → Version and updates → Changelog** to read notes for the installed version and earlier stable releases offline. The update dialog shows what’s new when an update is available. The online **[Changelog](CHANGELOG_EN.md)** updates automatically after each stable release.
 
 ### Migration
 
@@ -220,7 +225,7 @@ const kUpdateRepoOwner = 'Kyosee';
 const kUpdateRepoName = 'VeneraX';
 ```
 
-Change them to your own username and repository name. The update check, update-package download, changelog fetch, and the repository link on the About page all resolve through these.
+Change them to your own username and repository name. They determine where the app checks for updates, downloads packages, fetches new release notes and opens the repository and release pages. The offline changelog uses [release notes](release-notes/README.md) bundled with the app.
 
 Leaving them unchanged has two consequences: on startup ("Check for updates on startup" is on by default) the app queries this repository's latest release, so your own releases are never detected; and on Windows, clicking "Update Now" installs this repository's build over yours, replacing your version with ours.
 
