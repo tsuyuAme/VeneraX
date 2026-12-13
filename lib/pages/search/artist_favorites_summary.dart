@@ -71,6 +71,8 @@ class _ArtistFavoritesHomeSectionState
               children: [
                 for (final name in _preview)
                   ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     label: Text(
                       name,
                       maxLines: 1,
@@ -81,12 +83,16 @@ class _ArtistFavoritesHomeSectionState
                     },
                   ),
                 ActionChip(
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   avatar: const Icon(Icons.manage_search, size: 18),
                   label: Text('Search all'.tl),
                   onPressed: () => openArtistBatchSearch(context),
                 ),
                 if (_count > _preview.length)
                   ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     avatar: const Icon(Icons.more_horiz, size: 18),
                     label: Text('View more'.tl),
                     onPressed: () {

@@ -669,6 +669,8 @@ class _StableSourceFilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FilterChip(
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       showCheckmark: false,
       labelPadding: const EdgeInsetsDirectional.only(start: 2, end: 8),
       label: Row(
@@ -812,6 +814,8 @@ void _showRelatedComicPreview({
                           children: [
                             for (final tag in tags.take(8))
                               Chip(
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
                                 label: Text(tag),
                                 visualDensity: VisualDensity.compact,
                               ),

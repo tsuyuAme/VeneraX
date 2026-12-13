@@ -362,6 +362,8 @@ class _SourceLanguageEditorState extends State<_SourceLanguageEditor> {
                   Text("Fill in a tested model:".tl, style: ts.s12),
                   for (final p in TranslationSources.recognitionPresets.entries)
                     ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       label: Text(p.key.tl),
                       onPressed: () => _applyPreset(p.value),
                     ),

@@ -533,6 +533,8 @@ class _RandomComicDrawDialogState extends State<RandomComicDrawDialog>
       runSpacing: 4,
       children: [
         ChoiceChip(
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           key: const ValueKey('draw-mode-single'),
           selected: _drawCount == 1,
           avatar: const Icon(Icons.style_outlined, size: 18),
@@ -541,6 +543,8 @@ class _RandomComicDrawDialogState extends State<RandomComicDrawDialog>
           onSelected: _loading || _busy ? null : (_) => _changeMode(1),
         ),
         ChoiceChip(
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           key: const ValueKey('draw-mode-three'),
           selected: _drawCount == 3,
           avatar: const Icon(Icons.view_carousel_outlined, size: 18),

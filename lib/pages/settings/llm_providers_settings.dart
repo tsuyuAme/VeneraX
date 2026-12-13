@@ -411,6 +411,8 @@ class _LlmProviderEditorState extends State<_LlmProviderEditor> {
                 children: [
                   for (final kind in LlmProviderKind.values)
                     ChoiceChip(
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       label: Text(switch (kind) {
                         LlmProviderKind.openai => "AI model".tl,
                         LlmProviderKind.publicFree => "Google Translate".tl,

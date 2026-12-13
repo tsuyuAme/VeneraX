@@ -242,6 +242,8 @@ class _LocalFavoritesFilterDialogState
               children: filtered.map((entry) {
                 final isSel = selected.contains(entry.key);
                 return FilterChip(
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   label: Text("${entry.key} (${entry.value})"),
                   selected: isSel,
                   onSelected: (s) => onSelectChanged(entry.key, s),

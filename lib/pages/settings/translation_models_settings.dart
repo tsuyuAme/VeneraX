@@ -695,6 +695,8 @@ class _TranslationModelsPageState extends State<TranslationModelsPage> {
           children: [
             for (final language in languages)
               InputChip(
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 label: Text(
                   '${language.name} (${language.code})',
                   overflow: TextOverflow.ellipsis,

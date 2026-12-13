@@ -806,6 +806,8 @@ class _StableMigrationSourceFilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FilterChip(
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       showCheckmark: false,
       labelPadding: const EdgeInsetsDirectional.only(start: 2, end: 8),
       label: Row(

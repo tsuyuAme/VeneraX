@@ -194,6 +194,8 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: ChoiceChip(
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 avatar: const Icon(Icons.warning_amber_rounded, size: 18),
                 label: Text(_time(report.record.lastAt)),
                 selected: report == _selected,
@@ -201,6 +203,8 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
               ),
             ),
           ChoiceChip(
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             label: Text('This run'.tl),
             selected: _selected == null,
             onSelected: (_) => _select(null),

@@ -316,20 +316,26 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     // stops chips from overflowing fixed-height rows such as the diagnostics
     // filter bar.
     //
-    // The label height is tightened for the same reason: M3's 1.43 multiplier
-    // is generous once a CJK label wraps onto a second line. Only the height is
-    // changed — the rest of labelLarge (family, weight, colour) is kept so the
-    // label still matches the surrounding text.
+    // The target cannot be fixed here: ChipThemeData has no
+    // materialTapTargetSize or visualDensity field, chips read those straight
+    // off ThemeData, and changing ThemeData would resize every button and list
+    // tile as well. Each chip therefore passes both values itself:
+    //
+    //   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    //   visualDensity: VisualDensity.compact,
     //
     // Convention for every Wrap that holds chips / boxed tags: spacing 6,
     // runSpacing 4. A row of boxes needs less air between rows than between
     // columns because the box borders already separate them, and any Wrap that
     // keeps 8/8 reads as a loose, desktop-sized list on a phone.
+    //
+    // Only the label style is settable through the theme: M3's 1.43 line-height
+    // multiplier is generous once a CJK label wraps onto a second line. Only
+    // the height is changed — the rest of labelLarge (family, weight, colour)
+    // is kept so the label still matches the surrounding text.
     final labelLarge = theme.textTheme.labelLarge;
     return theme.copyWith(
       chipTheme: theme.chipTheme.copyWith(
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        visualDensity: VisualDensity.compact,
         labelStyle: labelLarge?.copyWith(height: 1.25),
       ),
     );

@@ -1154,6 +1154,8 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage>
         child: _SectionTitle(
           "Subfolders".tl,
           trailing: FilterChip(
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             label: Text("Include subfolder comics".tl),
             selected: includeSubfolders,
             onSelected: setIncludeSubfolders,
@@ -1204,6 +1206,8 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage>
     void add(String label, VoidCallback remove) {
       chips.add(
         InputChip(
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
           onDeleted: () => editFilters(remove),
         ),
@@ -1234,6 +1238,8 @@ class _LocalFavoritesPageState extends State<_LocalFavoritesPage>
     if (chips.length > 1) {
       chips.add(
         ActionChip(
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           avatar: const Icon(Icons.filter_alt_off_outlined, size: 18),
           label: Text("Clear filters".tl),
           onPressed: () => editFilters(() {

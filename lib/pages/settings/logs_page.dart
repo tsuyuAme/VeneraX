@@ -343,6 +343,8 @@ class _LogsPageState extends State<LogsPage> {
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: InputChip(
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       avatar: const Icon(Icons.sell_outlined, size: 16),
                       label: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 160),
@@ -372,6 +374,8 @@ class _LogsPageState extends State<LogsPage> {
   Widget _buildLevelChip(LogLevel? level) {
     final label = level == null ? 'All'.tl : _logLevelLabel(level);
     return ChoiceChip(
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       key: ValueKey('log-level-${level?.name ?? 'all'}'),
       showCheckmark: false,
       avatar: level == null
