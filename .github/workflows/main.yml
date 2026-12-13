@@ -1,5 +1,5 @@
 name: Build ALL
-run-name: ${{ github.event_name == 'schedule' && 'Warm native dependencies' || inputs.platform && format('Build {0}', inputs.platform) || 'Build ALL' }}
+run-name: ${{ github.event_name == 'schedule' && 'Warm native dependencies' || (github.event_name == 'push' && format('Release {0}', github.ref_name) || 'Manual build') }}
 on:
   schedule:
     - cron: '37 2 * * 1,4'
@@ -7,29 +7,48 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    # One checkbox per target: tick as many as you need. A tag push still
+    # builds and releases everything regardless of these.
     inputs:
-      platform:
-        description: "Platform to build (release always builds all)"
-        type: choice
-        default: all
-        required: false
-        options:
-          - all
-          - ios
-          - android
-          - windows
-          - macos
-          - linux
-          - harmonyos
-          - native-cache
-          - mobile-preview
-          - android-windows-preview
-      preview_windows:
-        description: "Include Windows x64 in the Android and HarmonyOS preview"
+      android:
+        description: "Android (APK + AAB)"
+        type: boolean
+        default: true
+      ios:
+        description: "iOS"
         type: boolean
         default: false
+      windows:
+        description: "Windows x64"
+        type: boolean
+        default: false
+      macos:
+        description: "macOS"
+        type: boolean
+        default: false
+      linux:
+        description: "Linux x64 + arm64"
+        type: boolean
+        default: false
+      harmonyos:
+        description: "HarmonyOS"
+        type: boolean
+        default: false
+      native_cache:
+        description: "Only warm the native dependency caches (no app build)"
+        type: boolean
+        default: false
+      preview_scope:
+        description: "Publish the build as a preview release (adds the platforms that scope needs)"
+        type: choice
+        default: none
+        options:
+          - none
+          - mobile
+          - mobile-windows
+          - android-windows-preview
       appimage_run_id:
-        description: "Existing build run to test AppImages without rebuilding (platform: linux)"
+        description: "Existing build run to test AppImages from without rebuilding (needs linux)"
         type: string
         required: false
 
@@ -45,7 +64,7 @@ concurrency:
 jobs:
   Build_MacOS:
     runs-on: macos-15
-    if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos' }}
+    if: ${{ github.event_name == 'push' || inputs.macos }}
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -113,7 +132,7 @@ jobs:
   Build_IOS:
     # The iOS 27.1 SDK enables the full iPhone Duo display.
     runs-on: xcode-27
-    if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'ios' }}
+    if: ${{ github.event_name == 'push' || inputs.ios }}
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -151,7 +170,7 @@ jobs:
           path: result/
   Build_Android:
     runs-on: ubuntu-22.04
-    if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'android' || inputs.platform == 'mobile-preview' || inputs.platform == 'android-windows-preview' }}
+    if: ${{ github.event_name == 'push' || inputs.android || (github.event_name == 'workflow_dispatch' && inputs.preview_scope != 'none') }}
     steps:
       - uses: actions/checkout@v7
       - run: rm -rf /opt/hostedtoolcache
@@ -304,7 +323,7 @@ jobs:
           retention-days: 7
   Build_Windows:
     runs-on: windows-latest
-    if: ${{ github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows' || (inputs.platform == 'mobile-preview' && inputs.preview_windows) || inputs.platform == 'android-windows-preview' }}
+    if: ${{ github.event_name == 'push' || inputs.windows || (github.event_name == 'workflow_dispatch' && (inputs.preview_scope == 'mobile-windows' || inputs.preview_scope == 'android-windows-preview')) }}
     steps:
       - uses: actions/checkout@v7
       # flutter-action extracts the stable Windows SDK with unzip.
@@ -343,7 +362,7 @@ jobs:
           path: build/windows/VeneraX-*
   Build_Linux:
     runs-on: ubuntu-22.04
-    if: ${{ !inputs.appimage_run_id && (github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux') }}
+    if: ${{ !inputs.appimage_run_id && (github.event_name == 'push' || inputs.linux) }}
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -403,7 +422,7 @@ jobs:
           path: build/linux/arch/
   Build_Linux_ARM64:
     runs-on: ubuntu-22.04-arm
-    if: ${{ !inputs.appimage_run_id && (github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux') }}
+    if: ${{ !inputs.appimage_run_id && (github.event_name == 'push' || inputs.linux) }}
     steps:
       - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
@@ -448,10 +467,10 @@ jobs:
 
   Build_HarmonyOS:
     runs-on: ubuntu-22.04
-    if: ${{ github.event_name == 'push' || github.event_name == 'schedule' || contains(fromJSON('["all","harmonyos","native-cache","mobile-preview"]'), inputs.platform) }}
+    if: ${{ github.event_name == 'push' || github.event_name == 'schedule' || inputs.harmonyos || (github.event_name == 'workflow_dispatch' && (inputs.preview_scope == 'mobile' || inputs.preview_scope == 'mobile-windows')) }}
     env:
       OHOS_CLI_VERSION: '26.0.0.865'
-      PACKAGE_HAP: ${{ github.event_name != 'schedule' && inputs.platform != 'native-cache' }}
+      PACKAGE_HAP: ${{ github.event_name != 'schedule' }}
       ABI: arm64-v8a
     timeout-minutes: 180
     permissions:
@@ -636,7 +655,7 @@ jobs:
           retention-days: 7
 
   Warm_Prebuilt_ONNX:
-    if: github.event_name == 'schedule' || inputs.platform == 'native-cache'
+    if: github.event_name == 'schedule' || inputs.native_cache
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -656,11 +675,12 @@ jobs:
   Publish_Mobile_Preview:
     if: >-
       ${{ !cancelled() && github.event_name == 'workflow_dispatch'
-          && ((inputs.platform == 'mobile-preview'
-              && needs.Build_Android.result == 'success' && needs.Build_HarmonyOS.result == 'success'
-              && needs.Build_Windows.result == (inputs.preview_windows && 'success' || 'skipped'))
-            || (inputs.platform == 'android-windows-preview'
-              && needs.Build_Android.result == 'success' && needs.Build_Windows.result == 'success')) }}
+          && inputs.preview_scope != 'none'
+          && needs.Build_Android.result == 'success'
+          && (inputs.preview_scope == 'android-windows-preview'
+              || needs.Build_HarmonyOS.result == 'success')
+          && (inputs.preview_scope == 'mobile'
+              || needs.Build_Windows.result == 'success') }}
     needs: [Build_Android, Build_HarmonyOS, Build_Windows]
     runs-on: ubuntu-22.04
     permissions:
@@ -675,24 +695,24 @@ jobs:
           name: apks
           path: ${{ runner.temp }}/mobile-preview/android
       - uses: actions/download-artifact@v8
-        if: inputs.platform == 'mobile-preview'
+        if: inputs.preview_scope != 'android-windows-preview'
         with:
           name: harmonyos_build_arm64
           path: ${{ runner.temp }}/mobile-preview/harmonyos
       - uses: actions/download-artifact@v8
-        if: inputs.preview_windows || inputs.platform == 'android-windows-preview'
+        if: inputs.preview_scope != 'mobile'
         with:
           name: windows_build
           path: ${{ runner.temp }}/mobile-preview/windows
       - name: Publish validated preview packages
         env:
           GH_TOKEN: ${{ github.token }}
-          PREVIEW_SCOPE: ${{ inputs.platform == 'android-windows-preview' && 'android-windows-preview' || (inputs.preview_windows && 'mobile-windows' || 'mobile') }}
+          PREVIEW_SCOPE: ${{ inputs.preview_scope }}
         run: bash .github/scripts/publish-mobile-preview.sh
 
   Test_AppImage:
     needs: [Build_Linux, Build_Linux_ARM64]
-    if: ${{ !cancelled() && ((inputs.platform == 'linux' && inputs.appimage_run_id != '') || (needs.Build_Linux.result == 'success' && needs.Build_Linux_ARM64.result == 'success')) }}
+    if: ${{ !cancelled() && ((inputs.linux && inputs.appimage_run_id != '') || (needs.Build_Linux.result == 'success' && needs.Build_Linux_ARM64.result == 'success')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -730,7 +750,7 @@ jobs:
 
   Android_Deltas:
     needs: Build_Android
-    if: github.event_name == 'push' || inputs.platform == 'all'
+    if: github.event_name == 'push' || (inputs.android && inputs.windows)
     permissions:
       contents: read
     uses: ./.github/workflows/update-deltas.yml
@@ -739,7 +759,7 @@ jobs:
 
   Windows_Deltas:
     needs: Build_Windows
-    if: github.event_name == 'push' || inputs.platform == 'all'
+    if: github.event_name == 'push' || (inputs.android && inputs.windows)
     permissions:
       contents: read
     uses: ./.github/workflows/update-deltas.yml
