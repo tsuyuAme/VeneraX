@@ -21,7 +21,7 @@ on:
       windows:
         description: "Windows x64"
         type: boolean
-        default: false
+        default: true
       macos:
         description: "macOS"
         type: boolean
