@@ -529,7 +529,7 @@ class _RandomComicDrawDialogState extends State<RandomComicDrawDialog>
 
   Widget _buildModeControls() {
     return Wrap(
-      spacing: 8,
+      spacing: 6,
       runSpacing: 4,
       children: [
         ChoiceChip(

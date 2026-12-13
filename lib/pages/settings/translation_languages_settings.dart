@@ -355,7 +355,7 @@ class _SourceLanguageEditorState extends State<_SourceLanguageEditor> {
               ),
               const SizedBox(height: 12),
               Wrap(
-                spacing: 8,
+                spacing: 6,
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
