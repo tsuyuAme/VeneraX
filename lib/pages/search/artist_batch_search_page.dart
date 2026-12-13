@@ -828,11 +828,19 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
-                      runSpacing: 8,
+                      runSpacing: 6,
                       children: [
                         for (final s in candidates)
                           ChoiceChip(
                             label: Text(s.name),
+                            // Set on the widget as well as the app theme: a
+                            // padded tap target adds 8dp above and below every
+                            // chip, which reads as a huge gap between wrapped
+                            // rows. The widget value always wins, so this holds
+                            // even if a caller rebuilds the theme.
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
                             selected: selected == s.key,
                             onSelected: (v) {
                               if (!v) return;
@@ -849,11 +857,14 @@ Future<void> openArtistBatchSearch(BuildContext context) async {
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
-                      runSpacing: 8,
+                      runSpacing: 6,
                       children: [
                         for (final days in _kRangeOptions)
                           ChoiceChip(
                             label: Text(_rangeText(days)),
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
                             selected: rangeDays == days,
                             onSelected: (v) {
                               if (!v) return;

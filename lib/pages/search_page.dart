@@ -658,11 +658,15 @@ class _SearchHistoryState extends State<_SearchHistory> {
             if (_expanded) ...[
               Wrap(
                 spacing: 8,
-                runSpacing: 8,
+                runSpacing: 6,
                 children: [
                   for (final text in visible)
                     InputChip(
                       label: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      // Chip-level values beat the app theme, so a wrapped row
+                      // keeps its 6dp gap even if a host rebuilds the theme.
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
                       onPressed: () => widget.search(text),
                       onDeleted: () {
                         appdata.removeSearchHistory(text);
@@ -674,6 +678,8 @@ class _SearchHistoryState extends State<_SearchHistory> {
                     ActionChip(
                       label: Text('View more'.tl),
                       avatar: const Icon(Icons.more_horiz, size: 18),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
                       onPressed: () {
                         setState(() => _showAllChips = true);
                       },
