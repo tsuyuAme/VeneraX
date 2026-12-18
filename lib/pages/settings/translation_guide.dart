@@ -510,6 +510,16 @@ class _TranslationGuidePageState extends State<TranslationGuidePage> {
                   'Can I translate a whole chapter first?',
                   'After enabling translation for the comic, choose Pre-translate on its details page. Select chapters and check their progress in Tasks.',
                 ),
+                _question(
+                  'How can I speed up local text recognition?',
+                  'Open AI Translation → Advanced translation settings → Local OCR acceleration. Automatic compares text detection speed on this device. You can also choose an available mode or CPU only. A page may use several modes. The setting shows the last run and any CPU fallback.',
+                ),
+                if (!widget.startAtMissing &&
+                    TranslationAcceleration.downloads.isNotEmpty)
+                  _question(
+                    'How do I install optional acceleration packages?',
+                    'On Windows x64, DirectML works with compatible DirectX 12 graphics from NVIDIA, AMD or Intel, including integrated graphics. CUDA on Windows or Linux x64 requires an NVIDIA GPU, CUDA 12 and cuDNN 9. One package is enough. Open Local OCR acceleration, tap the download icon and select the mode after it passes the device check. You can cancel or retry the download.',
+                  ),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: TextButton.icon(

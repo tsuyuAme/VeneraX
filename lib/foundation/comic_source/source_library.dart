@@ -228,13 +228,21 @@ ComicSourceLibrary? findLibraryByUrl(
   return null;
 }
 
-/// Derives a short, readable default library name from a catalog URL so the
-/// list never shows an overlong raw URL. Prefers the host; appends a
-/// distinguishing path segment when several catalogs share one host.
+/// Prefer the repository name over a branch name such as "main".
 String defaultLibraryName(String url) {
   final uri = Uri.tryParse(url.trim());
   if (uri == null || uri.host.isEmpty) {
     return url.trim();
+  }
+  final path = uri.pathSegments;
+  if (path.length >= 4 && uri.host == 'raw.githubusercontent.com') {
+    return path[1];
+  }
+  if (path.length >= 4 && uri.host == 'cdn.jsdelivr.net' && path[0] == 'gh') {
+    return path[2].split('@').first;
+  }
+  if (path.length >= 6 && path[2] == 'raw' && path[3] == 'branch') {
+    return path[1];
   }
   final segments = uri.pathSegments
       .where((s) => s.isNotEmpty && !s.toLowerCase().endsWith('.json'))
@@ -243,6 +251,19 @@ String defaultLibraryName(String url) {
     return uri.host;
   }
   return "${uri.host}/${segments.last}";
+}
+
+String _availableLibraryName(
+  String url,
+  Iterable<ComicSourceLibrary> libraries,
+) {
+  final base = defaultLibraryName(url);
+  final used = {for (final lib in libraries) lib.name.trim().toLowerCase()};
+  var name = base;
+  for (var i = 1; used.contains(name.toLowerCase()); i++) {
+    name = '$base $i';
+  }
+  return name;
 }
 
 /// Reads and mutates the ordered library registry stored in
@@ -299,13 +320,25 @@ class ComicSourceLibraryManager {
 
   /// Persists [libraries], re-densifies priority to list order, mirrors the
   /// primary URL into the legacy setting, then saves (which triggers sync).
-  static void save(List<ComicSourceLibrary> libraries) {
+  static Future<void> save(List<ComicSourceLibrary> libraries) async {
     for (var i = 0; i < libraries.length; i++) {
       libraries[i].priority = i;
     }
-    appdata.settings[_librariesKey] = libraries.map((e) => e.toJson()).toList();
+    final previous = appdata.settings[_librariesKey];
+    final previousUrl = appdata.settings['comicSourceListUrl'];
+    final updated = libraries.map((e) => e.toJson()).toList();
+    appdata.settings[_librariesKey] = updated;
     appdata.settings['comicSourceListUrl'] = _primaryUrlOf(libraries);
-    appdata.saveData();
+    try {
+      await appdata.saveData();
+    } catch (_) {
+      // Leave any newer edit made during the write intact.
+      if (identical(appdata.settings[_librariesKey], updated)) {
+        appdata.settings[_librariesKey] = previous;
+        appdata.settings['comicSourceListUrl'] = previousUrl;
+      }
+      rethrow;
+    }
   }
 
   static String _primaryUrlOf(List<ComicSourceLibrary> libraries) {
@@ -318,27 +351,31 @@ class ComicSourceLibraryManager {
   }
 
   /// Adds a library for [url] if the current URL is not already present.
-  /// Returns the (possibly pre-existing) library.
-  static ComicSourceLibrary add(String name, String url) {
+  static Future<({ComicSourceLibrary library, bool added})> add(
+    String name,
+    String url,
+  ) async {
     final libraries = all();
     // Stored ids intentionally survive URL edits because provenance references
     // them. Deduplicate by the current URL, then allocate around any stale id.
     final existing = findLibraryByUrl(libraries, url);
     if (existing != null) {
-      if (name.isNotEmpty) existing.name = name;
-      save(libraries);
-      return existing;
+      if (name.isNotEmpty && name != existing.name) {
+        existing.name = name;
+        await save(libraries);
+      }
+      return (library: existing, added: false);
     }
     final id = allocateLibraryId(url, libraries.map((library) => library.id));
     final lib = ComicSourceLibrary(
       id: id,
-      name: name.isNotEmpty ? name : defaultLibraryName(url),
+      name: name.isNotEmpty ? name : _availableLibraryName(url, libraries),
       url: url,
       priority: libraries.length,
     );
     libraries.add(lib);
-    save(libraries);
-    return lib;
+    await save(libraries);
+    return (library: lib, added: true);
   }
 
   /// Updates a library's display name and/or catalog URL in place. The library
@@ -352,7 +389,7 @@ class ComicSourceLibraryManager {
       lib.name = name;
     } else if (name != null && url != null) {
       // Name cleared: fall back to a readable default from the (new) URL.
-      lib.name = defaultLibraryName(url);
+      lib.name = _availableLibraryName(url, libraries.where((l) => l != lib));
     }
     if (url != null && url.isNotEmpty) {
       lib.url = url;
@@ -568,7 +605,7 @@ class ComicSourceLibraryManager {
       libraries.add(
         ComicSourceLibrary(
           id: id,
-          name: defaultLibraryName(legacy),
+          name: _availableLibraryName(legacy, libraries),
           url: legacy,
           priority: libraries.length,
         ),

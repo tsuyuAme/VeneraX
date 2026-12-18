@@ -21,6 +21,7 @@ This document covers the setup steps and controls for each feature. If a setting
   - [Performance and usage](#performance-and-usage)
   - [Things to know](#things-to-know)
 - [Import local comics](#import-local-comics)
+- [Portable mode on Windows](#portable-mode-on-windows)
 - [Comic cache directory](#comic-cache-directory)
 - [Favorite folders](#favorite-folders)
 - [Collections](#collections)
@@ -43,7 +44,7 @@ Open Settings: wide windows show categories on the left and their contents on th
 | AI Translation | Languages, performance mode, providers, models and prompt; "Advanced translation settings" and "Help & cleanup" |
 | Library & favorites | Favorite actions, follow updates, sorting and new favorite position, and invalid favorite cleanup |
 | Browsing & filters | Comic list style, card information, search preferences, browsing pages, content blocking and comic sources |
-| Downloads & storage | Download threads and concurrent tasks, Wi-Fi-only downloads and cache; "Storage locations" contains local comic storage and the comic cache directory |
+| Downloads & storage | Download threads, concurrent tasks, Wi-Fi-only downloads and cache. Under "Storage locations", choose where to store local comics and cached images or turn on Portable mode on Windows |
 | Sync & backup | WebDAV, sync mode and backup retention; "Sync preferences", "Import, export & history" and the WebDAV comic library |
 | Network | Proxy and DNS overrides; download options are under "Downloads & storage" |
 | Privacy & device | App lock, background behavior, and window, tray and keyboard shortcut options on supported platforms |
@@ -58,6 +59,10 @@ Search by name or keyword at the top of Settings, then select a result to open i
 While reading, open the reader menu → Settings to adjust reading options in the sidebar. Opening an entry under "More settings" or "AI Translation" changes the page inside the sidebar. Back returns one level, or closes the sidebar from its first page. Sidebar search only includes reading and translation settings.
 
 Settings with scope controls inherit in this order: current comic → this device → global. Turn on "Enable comic specific settings" or "Enable device specific settings" to customize that scope; the explanation at the top and labels on individual settings show the current scope. Choose "Use inherited value" on an overridden option to restore its parent value. Device-local options such as cache paths, translation performance and e-ink settings keep their separate scope, as explained on their pages.
+
+Go to **Settings → Browsing & filters → Comic Source**. Paste a URL under **Add comic source** and select the check mark or press Enter. A single source script (`.js`) installs directly. If the URL returns a library catalog such as `index.json`, the app names and saves the library and briefly shows its name. Open **Source Libraries**, select the saved library, then choose **Add** next to each source you want.
+
+If different URLs produce the same library name, the app appends the first available number, as in “Books”, “Books 1” and “Books 2”. Submitting the same URL again keeps the existing name and enabled state.
 
 ## Update detection method
 
@@ -351,8 +356,21 @@ If throughput is poor or the provider returns rate-limit errors, adjust "Perform
 | Translation request concurrency | Requests in flight at once. Lower it when rate-limited |
 | OCR parallelism | Local recognition threads, 0 for automatic. Mobile limits concurrency automatically; the Japanese model uses one worker on mobile. Lower it if the device heats up or stutters |
 | Image download concurrency | Images downloaded at once |
+| Local OCR acceleration | Applies only to this device. Choose Automatic (the default), CPU only or a detected option. The setting shows the modes used for the last OCR run and any CPU fallback |
 
-Most users do not need "Advanced translation settings"; changing any performance detail switches the mode to "Custom" automatically. Each text line is erased using a tight region and the translated text is kept inside its own area, reducing damage to characters and backgrounds. Complex artwork, very long sentences and unusual layouts can still need a retry or the "Color patch" fallback.
+Automatic compares the built-in text detector on the same input on this device. The first run may take longer. Subsequent runs use acceleration only if results match and detection is faster. Line recognition and optional bubble detection stay on the CPU.
+
+Manually selecting DirectML or CUDA can accelerate full-page text detection and optional bubble detection. Recognizing individual lines stays on the CPU because sending many small images to the GPU can slow it down. On Apple and Android devices, manual selection can also apply to supported recognition models. OCR falls back to the CPU if a mode fails. This setting has no effect on online translation or text removal.
+
+Apple provides Core ML as part of the operating system and may use the CPU, GPU or Neural Engine depending on the device and model. XNNPACK optimizes CPU inference through the existing runtime. Android's NNAPI is available for manual selection only. Phones and Apple devices need no extra acceleration download. HarmonyOS currently uses the CPU. Only modes that pass the device check are offered. Several modes can appear for one OCR run. The list does not measure GPU utilization.
+
+Windows x64 offers optional DirectML and CUDA packages. Linux x64 offers CUDA. In Local OCR acceleration, check the package size and select the download icon. You can track progress, cancel or retry a failed download. After installation, choose an available mode. Packages stay on this device and are downloaded only on request.
+
+One package is enough. DirectML is Microsoft's GPU acceleration interface for Windows. It works with compatible DirectX 12 graphics from NVIDIA, AMD or Intel, including integrated graphics. Try DirectML first on Windows if you don't have CUDA installed. It requires neither CUDA nor cuDNN.
+
+CUDA is an option if you already have a compatible NVIDIA GPU and driver, CUDA 12.x and cuDNN 9.x. If a package is installed but unavailable, check the hardware, drivers and runtime libraries, then restart VeneraX.
+
+Changing the pre-translation batch size or concurrency switches Performance mode to Custom. Changing Local OCR acceleration preserves the performance mode. Each text line is erased using a tight region and the translated text is kept inside its own area, reducing damage to characters and backgrounds. Complex artwork, very long sentences and unusual layouts can still need a retry or the Color patch fallback.
 
 "Translation prompt" replaces the built-in prompt. The built-in one asks for natural dialogue, reuse of already-agreed character names, and a report of proper nouns new to the page — requirements that cost input tokens on every request. A small self-hosted model that cannot afford them can be given a shorter prompt, at the cost of translation quality and consistent naming across pages. When writing your own:
 
@@ -374,6 +392,20 @@ Two things must stay in the prompt or the feature stops working. First, ask the 
 Open **Local → Import**. For a series with one PDF per volume, choose **Import folder** and select the folder that directly contains the PDFs, or choose **Import files** and select a ZIP containing them. Each PDF becomes a separate comic named after the file. Pages are converted to images in the local comics directory. Conversion needs extra space. Password-protected PDFs are unsupported.
 
 On iPhone and iPad, **Import files** also lets you select multiple PDFs or comic archives at once. Try this if the system picker does not return the selected folder. If some files fail, successfully imported comics stay in your library.
+
+## Portable mode on Windows
+
+Go to **Settings → Downloads & storage → Storage locations → Portable mode**. This option is off by default. When on, VeneraX stores settings, comic sources, favorites, reading progress, OCR models and default downloads and cache in `UserData` inside the app folder. Custom download and cache folders outside the app folder stay where they are. Check those paths after switching computers.
+
+1. The first time you turn it on, choose **Copy existing data** to keep your reading progress. **Start fresh** creates an empty portable profile and keeps your original data in the system folder.
+2. Quit all copies of VeneraX, including any in the system tray, then reopen the app. If you chose to copy your data, confirm on the original computer. The app shows progress and opens the main screen after verifying the copy.
+3. If copying stops or fails, check free space and write access to the app folder. When you reopen VeneraX, you can retry or continue using the original data in the system folder.
+
+**Before moving to another computer**, check your data in portable mode. Fully quit VeneraX and copy the entire app folder. VeneraX recognizes portable mode automatically. The folder may contain sign-in details and API keys. Keep it in a trusted location.
+
+Copying keeps your WebDAV settings. Both copies may sync with the same cloud backup or use the same custom folders. For independent profiles, choose **Start fresh** and set up separate sync and storage locations.
+
+**Turning off portable mode** switches back to the system folder after restart. Switching keeps both copies separate and leaves the contents of each intact. If you see older reading progress, turn portable mode back on and restart to resume where you left off in the portable copy.
 
 <!--anchor:cache-directory-->
 ## Comic cache directory
@@ -516,3 +548,9 @@ Comic detail page:
 - Long-press the title or a tag: copy the text.
 - Long-press a chapter: enter chapter multi-select for bulk mark-as-read, download or re-translate.
 - Long-press a chapter tab (collections only): rename, reorder or remove that member.
+
+**Long-press gestures in the reader**
+
+- In Settings → Reading settings → Gesture settings, set "Long press action" to "Image actions". Hold an image still for about 0.7 seconds, then release to open the menu. Swipe to cancel and turn the page, even after you feel the vibration.
+- On phones and tablets, "Vibrate on image long press" is on by default. A light vibration tells you when to release if your device supports it. You can turn it off globally, per device or per comic. The menu still works with vibration off.
+- Other options for "Long press action" are "Zoom image" and "Not enable". On desktop, right-click an image to open the menu.

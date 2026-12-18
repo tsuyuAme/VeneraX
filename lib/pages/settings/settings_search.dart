@@ -39,6 +39,7 @@ class _SettingsSearchEntry {
   String? get fallbackTitle => switch (title) {
     'Paged comic reading mode' => 'Adaptive reading mode',
     'Night mode color' || 'Night mode intensity' => 'Night mode',
+    'Vibrate on image long press' ||
     'Long press zoom position' => 'Long press action',
     'Custom tap-to-turn zones' => 'Page turn mode',
     'Top edge tap' ||
@@ -106,6 +107,7 @@ class _SettingsSearchEntry {
         'Page turn mode',
         'Double tap to zoom',
         'Long press action',
+        'Vibrate on image long press',
         'Long press zoom position',
         'Turn page by volume keys',
         'Custom tap-to-turn zones',
@@ -228,6 +230,7 @@ class _SettingsSearchEntry {
         'Custom languages' ||
         'Model management' ||
         'Translation prompt' => 'Models & languages',
+        'Local OCR acceleration' ||
         'Text removal' ||
         'Pages per pre-translation request' ||
         'OCR parallelism (0 = auto)' ||
@@ -247,6 +250,7 @@ class _SettingsSearchEntry {
         'Download on WiFi Only' => 'Downloads',
         'Storage Path for local comics' ||
         'Set New Storage Path' ||
+        'Portable mode' ||
         'Comic cache directory' => 'Storage locations',
         _ => 'Cache',
       };
@@ -392,6 +396,12 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
     1,
     keywords: ['gesture', 'zoom', 'image actions', 'right-click'],
   ),
+  _SettingsSearchEntry(
+    'Vibrate on image long press',
+    1,
+    keywords: ['haptics', 'vibration', '震动', '振动', '震動', '振動'],
+    visible: () => App.isMobile,
+  ),
   _SettingsSearchEntry("Long press zoom position", 1, keywords: ["zoom"]),
   _SettingsSearchEntry('Custom tap-to-turn zones', 1, keywords: ['gesture']),
   _SettingsSearchEntry('Top edge tap', 1, keywords: ['gesture']),
@@ -488,6 +498,22 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
     keywords: ["prompt", "token", "system"],
   ),
   _SettingsSearchEntry("Performance mode", 8, keywords: ["speed", "mobile"]),
+  _SettingsSearchEntry(
+    'Local OCR acceleration',
+    8,
+    keywords: [
+      'GPU',
+      'CPU',
+      'NPU',
+      'CUDA',
+      'DirectML',
+      'Core ML',
+      'XNNPACK',
+      'NNAPI',
+      '硬件加速',
+      '硬體加速',
+    ],
+  ),
   _SettingsSearchEntry("Text removal", 8, keywords: ["erase", "inpaint"]),
   _SettingsSearchEntry(
     "Model management",
@@ -564,6 +590,12 @@ final _settingsSearchIndex = <_SettingsSearchEntry>[
   _SettingsSearchEntry("Set New Storage Path", 9, keywords: ["path"]),
   _SettingsSearchEntry("Cache Size", 9, keywords: ["cache"]),
   _SettingsSearchEntry("Comic cache directory", 9, keywords: ["cache", "path"]),
+  _SettingsSearchEntry(
+    'Portable mode',
+    9,
+    keywords: ['Windows', 'UserData', 'portable', '便携', '可攜'],
+    visible: () => App.isWindows && App.portableStorage != null,
+  ),
   _SettingsSearchEntry("Clear Cache", 9, keywords: ["cache"]),
   _SettingsSearchEntry("Cache Limit", 9, keywords: ["cache"]),
   _SettingsSearchEntry("Download Threads", 9, keywords: ["download"]),

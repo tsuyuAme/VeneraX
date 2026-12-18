@@ -27,7 +27,12 @@ part 'comic_source_page/source_libraries.dart';
 part 'comic_source_page/source_settings.dart';
 
 class ComicSourcePage extends StatelessWidget {
-  const ComicSourcePage({super.key});
+  const ComicSourcePage({super.key, this.loadSource = _loadSource});
+
+  final Future<String> Function(String url) loadSource;
+
+  static Future<String> _loadSource(String url) async =>
+      (await fetchSourceText(url)).data!;
 
   static Future<void> update(
     ComicSource source, [
@@ -182,7 +187,7 @@ class ComicSourcePage extends StatelessWidget {
         if (res.statusCode != 200) {
           continue;
         }
-        list = jsonDecode(res.data!) as List;
+        list = _decodeSourceCatalog(res.data!);
       } catch (e) {
         Log.error("Check comic source update", "${library.name}: $e");
         continue;
@@ -370,12 +375,14 @@ class ComicSourcePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(body: const _Body());
+    return Scaffold(body: _Body(loadSource));
   }
 }
 
 class _Body extends StatefulWidget {
-  const _Body();
+  const _Body(this.loadSource);
+
+  final Future<String> Function(String url) loadSource;
 
   @override
   State<_Body> createState() => _BodyState();
@@ -611,7 +618,7 @@ class _BodyState extends State<_Body> {
             const SizedBox(height: 12),
             TextField(
               decoration: InputDecoration(
-                hintText: "URL",
+                hintText: "Comic source or library URL".tl,
                 isDense: true,
                 border: const OutlineInputBorder(),
                 contentPadding: const EdgeInsets.symmetric(
@@ -668,12 +675,12 @@ class _BodyState extends State<_Body> {
     }
   }
 
-  Future<void> handleAddSource(String url, [String? originLibraryId]) async {
+  Future<void> handleAddSource(String input) async {
+    final url = input.trim();
     if (url.isEmpty) {
       return;
     }
 
-    var fileName = ComicSourceParser.scriptFileName(url);
     bool cancel = false;
     var controller = showLoadingDialog(
       App.rootContext,
@@ -681,14 +688,34 @@ class _BodyState extends State<_Body> {
       barrierDismissible: false,
     );
     try {
-      var res = await fetchSourceText(url);
+      final content = await widget.loadSource(url);
       if (cancel) return;
       controller.close();
-      await addSource(res.data!, fileName, originLibraryId);
+      if (!mounted) return;
+      if (isSourceLibraryCatalog(content, url)) {
+        final ({ComicSourceLibrary library, bool added}) result;
+        try {
+          result = await ComicSourceLibraryManager.add('', url);
+        } catch (_) {
+          if (mounted) context.showMessage(message: _librarySaveError.tl);
+          return;
+        }
+        if (!mounted) return;
+        final message = result.added
+            ? "Added source library '@n'"
+            : "Source library '@n' already exists";
+        showToast(
+          context: context,
+          message: message.tlParams({"n": result.library.name}),
+          seconds: 3,
+        );
+        return;
+      }
+      await addSource(content, ComicSourceParser.scriptFileName(url));
     } catch (e, s) {
       if (cancel) return;
       controller.close();
-      context.showMessage(message: e.toString());
+      if (mounted) context.showMessage(message: e.toString());
       Log.error("Add comic source", "$e\n$s");
     }
   }
